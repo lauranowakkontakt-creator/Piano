@@ -32,7 +32,10 @@ async function route(){
   catch(e){ console.error(e); root.append(h('div',{class:'card'},'Coś poszło nie tak przy wyświetlaniu tej zakładki: '+e.message)); }
   if(!sameTab || !sub) window.scrollTo(0,0);
   else { const a=root.querySelector('article'); if(a && a.getBoundingClientRect().top<0) a.scrollIntoView({block:'start'}); }
+  oznaczPrzewijalne(root);
 }
+// rozmiary liczymy po narysowaniu, więc obrót telefonu trzeba przeliczyć od nowa
+window.addEventListener('resize', ()=>oznaczPrzewijalne(), {passive:true});
 window.addEventListener('hashchange', route);
 
 /* ---------- nawigacja: menu „wszystko", przewijanie paska ---------- */

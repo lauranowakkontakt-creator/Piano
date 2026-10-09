@@ -36,8 +36,10 @@ const ViewKlawisze = {
       h('header',{style:'margin-bottom:18px'},
         h('p',{class:'kicker'},'graj i patrz, co z tego wychodzi'),
         h('h1',null,'Żywe ', h('em',null,'klawisze')),
-        h('p',{class:'lead'},'Graj myszką, klawiaturą komputera (dolny rząd ', h('span',{class:'mono'},'z s x d c…'),
-          ') albo podłącz pianino kablem MIDI. Appka nazwie każdy akord, który trzymasz — razem z przewrotem i rolą w tonacji.')),
+        h('p',{class:'lead'}, ...(czyDotyk()
+          ? ['Dotykaj klawiszy palcem — możesz trzymać kilka naraz. Klawiatura przewija się w bok. Appka nazwie każdy akord, który trzymasz — razem z przewrotem i rolą w tonacji.']
+          : ['Graj myszką, klawiaturą komputera (dolny rząd ', h('span',{class:'mono'},'z s x d c…'),
+             ') albo podłącz pianino kablem MIDI. Appka nazwie każdy akord, który trzymasz — razem z przewrotem i rolą w tonacji.']))),
       status,
       h('div',{class:'card'}, keyRowHold, tablica, kbdHold),
       h('section',null,
@@ -46,7 +48,7 @@ const ViewKlawisze = {
       h('div',{class:'box tip',style:'margin-top:26px'},
         h('p',null,'Pianino cyfrowe podłącz kablem USB do komputera i kliknij ', h('b',null,'Podłącz pianino'),
           '. Przeglądarka zapyta o zgodę. Działa w Chrome i Edge; Safari nie obsługuje MIDI — tam graj myszką albo klawiaturą komputera.'),
-        h('p',null,'Klawiatura komputera: ', h('span',{class:'mono'},'z s x d c v g b h n j m'),' to oktawa od C, ',
+        czyDotyk() ? null : h('p',null,'Klawiatura komputera: ', h('span',{class:'mono'},'z s x d c v g b h n j m'),' to oktawa od C, ',
           h('span',{class:'mono'},'q 2 w 3 e r 5 t 6 y 7 u'),' oktawę wyżej. ', h('b',null,'Shift'),' trzyma dźwięki jak pedał, ',
           h('span',{class:'mono'},'←'),' i ', h('span',{class:'mono'},'→'),' przesuwają o oktawę.')));
 
@@ -111,6 +113,14 @@ const ViewKlawisze = {
       aria:'Klawiatura — kliknij, żeby zagrać', onKey:m=>klik(m)});
     kbdSvg.classList.add('wide');
     kbdHold.append(kbdSvg);
+    // na telefonie pięć oktaw nie mieści się na ekranie — zaczynamy przy C4, czyli tam,
+    // gdzie się gra, zamiast przy C2 na samym dole klawiatury
+    requestAnimationFrame(()=>{
+      const c4 = kbdSvg.querySelector('rect[data-midi="60"]');
+      if(!c4 || kbdHold.scrollWidth <= kbdHold.clientWidth + 2) return;
+      const x = c4.getBoundingClientRect().left - kbdHold.getBoundingClientRect().left + kbdHold.scrollLeft;
+      kbdHold.scrollLeft = Math.max(0, x - 12);
+    });
     function rysujKbd(){
       kbdSvg.querySelectorAll('rect.on-x').forEach(r=>r.classList.remove('on-x'));
       grane.forEach(m=>{

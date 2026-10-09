@@ -694,6 +694,57 @@ footer.site{margin-top:50px;color:var(--faint);font-size:.8rem}
   .navmenu{max-height:calc(100vh - 140px)}
 }
 
+/* ---------- pod palec: telefon ----------
+   Laura używa appki głównie na telefonie, przy pianinie. Stąd:
+   • pola mają 16 px, bo przy mniejszym Safari na iPhonie zoomuje całą stronę
+     przy kliknięciu w pole i trzeba ją potem odsuwać palcami,
+   • wszystko, co się klika, ma co najmniej 44 px wysokości (tyle, co opuszka),
+   • touch-action:manipulation wyłącza zoom po dwukliku — przy szybkim graniu
+     po klawiszach i stukaniu w akordy to zoomowało ekran w losowych momentach.
+   Sprawdzane w test/e2e/telefon.test.js. */
+@media (max-width:720px){
+  input,select,textarea{font-size:16px}
+  select,input:not([type=checkbox]):not([type=radio]){min-height:44px}
+  .sl-nazwa{font-size:1.2rem}
+
+  button,a,select,label.btn,summary,[role="button"]{touch-action:manipulation}
+  .btn{min-height:46px;padding:11px 16px}
+  .btn.small{min-height:44px;padding:10px 14px;font-size:.88rem}
+  .sl-ruch .btn{min-width:46px}
+  .key{min-height:46px}
+  .seg button{min-height:46px;padding:11px 15px;font-size:.92rem}
+  .lesson-nav button{min-height:46px}
+  .song-list button.item{min-height:56px}
+  input[type=checkbox],input[type=radio]{width:24px;height:24px;min-height:24px}
+  input[type=range]{height:34px}
+  /* ✕ i ‹ › przy akordzie były celem 12×13 px — powiększamy samo pole kliknięcia, nie znaczek */
+  .seqbox .chord-chip .rm{padding:0 9px;margin:0 -3px 0 2px;min-width:36px;min-height:40px;display:inline-flex;align-items:center;justify-content:center}
+  /* akordy do kliknięcia w prozie i w tabelach: niżej niż 44 px, bo stoją w tekście,
+     ale na tyle duże, żeby trafić palcem */
+  .neigh .shared button,.nx .chord-chip,.dbc{min-height:42px;padding:10px 12px}
+  .seqbox .chord-chip{min-height:44px}
+  .listen{min-height:36px;padding:6px 12px}
+  input[type=range]{height:40px}
+  .baza-link{min-height:34px;display:inline-flex;align-items:center}
+
+  /* pasek wyboru tonacji miał overflow:hidden — na wąskim ekranie urywał E♭, B♭ i F
+     i nie dało się ich w ogóle wybrać */
+  .seg{overflow-x:auto;overflow-y:hidden;max-width:100%;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .seg::-webkit-scrollbar{display:none}
+
+  /* pianino: szersze klawisze — palec to nie kursor myszki. Pięć oktaw i tak nie
+     mieści się na ekranie, więc szerzej nic nie psuje, a da się trafić w klawisz.
+     Klawiatura startuje przy C4 (patrz js/views/klawisze.js), nie przy C2.
+     Gama z palcowaniem ma swoją szerokość niżej — jej nie ruszamy. */
+  .kl-kbd:not(.kl-scale) .kbd{min-width:1580px}
+  .kl-kbd,.chorddb,.seg{-webkit-overflow-scrolling:touch}
+}
+
+/* Krawędź, która mówi „przewiń mnie" — ta sama sztuczka, co w pasku zakładek.
+   Klasy dokłada oznaczPrzewijalne() z ui.js po każdym narysowaniu widoku. */
+.przewijalne{-webkit-mask-image:linear-gradient(90deg,#000 88%,transparent);mask-image:linear-gradient(90deg,#000 88%,transparent)}
+.przewijalne.na-koncu{-webkit-mask-image:none;mask-image:none}
+
 /* ---------- piosenka bazowa ---------- */
 .baza{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin:0 0 6px 4px;font-size:.8rem;color:var(--faint)}
 .baza-link{font:inherit;color:var(--muted);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px}

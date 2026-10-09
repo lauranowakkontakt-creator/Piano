@@ -59,3 +59,14 @@ test('klawiatura pokazuje dokładnie te dźwięki, które słychać', () => {
     assert.ok(shown.every(m => m >= 60 && m <= 86), `${t}: ${shown}`);
   }
 });
+
+test('czyDotyk: pod palcem tak, pod kursorem nie, a bez matchMedia nie wysypuje się', () => {
+  const {loadWith} = require('../helpers/load');
+  const zMedia = mm => loadWith({window: {matchMedia: mm}}, 'js/theory.js', 'js/audio.js', 'js/ui.js').czyDotyk;
+  assert.equal(zMedia(q => ({matches: q === '(pointer:coarse)'}))(), true, 'telefon');
+  assert.equal(zMedia(() => ({matches: false}))(), false, 'komputer z myszką');
+  // stare albo dziwne przeglądarki: brak matchMedia albo wyjątek — traktujemy jak komputer,
+  // bo wskazówki o klawiaturze co najwyżej są zbędne, a brak ich na telefonie boli bardziej
+  assert.equal(zMedia(undefined)(), false, 'brak matchMedia');
+  assert.equal(zMedia(() => { throw new Error('nie'); })(), false, 'matchMedia rzuca');
+});

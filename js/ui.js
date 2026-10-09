@@ -272,3 +272,31 @@ function keyBar(current, onPick, keys=ORDER, label='gama'){
   });
   return bar;
 }
+
+/* ---------- co się przewija w bok, ma to po sobie pokazać ----------
+   Na telefonie pianino, tabela akordów i pasek tonacji nie mieszczą się na ekranie.
+   Bez znaku przy krawędzi wygląda to jak urwana zawartość — stąd ta sama maska,
+   której pasek zakładek używa w nav.js. Klasa znika, gdy nie ma już czego przewijać
+   albo gdy jesteś na końcu. Zwraca liczbę oznaczonych kontenerów (dla testów). */
+const PRZEWIJALNE = '.kl-kbd, .chorddb, .seg';
+function oznaczPrzewijalne(root){
+  let ile = 0;
+  (root || document).querySelectorAll(PRZEWIJALNE).forEach(el=>{
+    const zapas = el.scrollWidth - el.clientWidth;
+    if(zapas <= 2){ el.classList.remove('przewijalne','na-koncu'); return; }
+    el.classList.add('przewijalne');
+    ile++;
+    const odswiez = ()=> el.classList.toggle('na-koncu', el.scrollLeft >= el.scrollWidth - el.clientWidth - 4);
+    if(!el.dataset.przewijalne){ el.dataset.przewijalne='1'; el.addEventListener('scroll', odswiez, {passive:true}); }
+    odswiez();
+  });
+  return ile;
+}
+
+/* Czy appka działa pod palcem (telefon, tablet), czy pod kursorem.
+   Używamy tego tylko do treści — „dotknij" zamiast „kliknij myszką" — bo
+   wskazówka o klawiaturze komputera na telefonie jest po prostu nieprawdziwa.
+   Wygląd robią media query w style.css, nie to. */
+function czyDotyk(){
+  try{ return window.matchMedia('(pointer:coarse)').matches; }catch(e){ return false; }
+}
