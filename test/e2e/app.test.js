@@ -700,6 +700,53 @@ test('Piosenki: zmiana tonacji przenosi akordy w tekście, a ♯ zmienia tonacj�
   await close();
 });
 
+test('Piosenki: tonacja tam i z powrotem nie psuje zapisu, a pytanie o przywrócenie nie ucieka', async () => {
+  const {page, errors, close} = await open('#piosenki/seed-blizej');
+  await page.waitForSelector('.lyr-line');
+  const akordy = () => page.locator('.lyr-ch[data-c]').allTextContents();
+  const baza = async () => (await page.textContent('.baza')).trim();
+  const oryginal = await akordy();
+  assert.equal(await baza(), 'bazowa');
+
+  // E → D → E: dawniej zostawało D♭m i piosenka na zawsze była „zmieniona"
+  for(const k of ['D', 'Ab', 'Bb', 'C#m', 'E']){
+    await page.selectOption('.card select >> nth=0', k);
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(600);
+  assert.deepEqual(await akordy(), oryginal, 'akordy wróciły do oryginalnego zapisu');
+  assert.equal(await baza(), 'bazowa', 'powrót do tonacji = nic nie zmienione');
+  await page.reload();
+  await page.waitForSelector('.lyr-line');
+  assert.equal(await baza(), 'bazowa', 'i tak zostaje po przeładowaniu');
+
+  // ♯ +½ i ♭ −½ też wraca do punktu wyjścia
+  await page.click('button[title="Cały tekst pół tonu wyżej"]');
+  await page.waitForTimeout(60);
+  await page.click('button[title="Cały tekst pół tonu niżej"]');
+  await page.waitForTimeout(600);
+  assert.deepEqual(await akordy(), oryginal, '♯ a potem ♭ wraca do oryginału');
+  assert.equal(await baza(), 'bazowa');
+
+  // pytanie „Twoje zmiany przepadną" przeżywa zapis w tle (dawniej znikało przy pisaniu)
+  await page.click('summary:has-text("Edytuj tekst")');
+  await page.fill('details textarea', '[E]Moje słowa');
+  await page.waitForTimeout(600);
+  await page.click('.baza button:has-text("Przywróć oryginał")');
+  await page.fill('details textarea', '[E]Moje słowa dalej');
+  await page.waitForTimeout(600);
+  assert.match(await baza(), /Twoje zmiany przepadną/, 'pytanie dalej stoi');
+  // i przywraca to, co jest teraz, a nie to, co było przy kliknięciu
+  await page.click('.baza button:has-text("Tak, przywróć")');
+  await page.waitForFunction(() => document.querySelector('.baza').textContent.trim() === 'bazowa');
+  await page.reload();
+  await page.waitForSelector('.lyr-line');
+  assert.equal(await baza(), 'bazowa', 'przywrócenie zapisane, nie nadpisane przez czekający zapis');
+  assert.deepEqual(await akordy(), oryginal);
+  assert.deepEqual(errors, []);
+  await close();
+});
+
 test('Druk: tekst piosenki trafia na kartkę razem z chwytami', async () => {
   const {page, errors, close} = await open('#piosenki');
   await page.waitForSelector('.song-list .item');

@@ -87,15 +87,20 @@ function chordNotes(c){
 }
 function chordLabel(txt){ return fmt(String(txt).replace(/dim(?=7?$)/,'°')); }
 
-/* transpozycja zapisu akordu o n półtonów (zachowuje końcówkę i bas) */
-function transposeChord(txt, n){
+/* transpozycja zapisu akordu o n półtonów (zachowuje końcówkę i bas).
+   keyTo — tonacja, w której akord ma się znaleźć: wtedy pisownia idzie za nią
+   (E → D: C♯m → Bm, a z powrotem D → E: Bm → C♯m), więc przeniesienie tam
+   i z powrotem wraca do tego samego zapisu. Bez keyTo pisownia idzie za
+   podstawą akordu — jak dawniej (i tak zostaje przy n = 0). */
+function transposeChord(txt, n, keyTo){
   const c = parseChord(txt);
   if(!c) return txt;
+  if(!n && keyTo) return txt;
   const m = c.text.match(/^([A-Ga-g][#b]?)(.*?)(\/[A-Ga-g][#b]?)?$/);
   const suffix = m ? m[2] : '';
-  const sharp = c.root.includes('#');
-  const root = pcName(c.rootPc + n, sharp);
-  const bass = c.bassPc!=null ? '/'+pcName(c.bassPc + n, sharp) : '';
+  const nazwa = keyTo ? pc => pcNameInKey(pc, keyTo) : pc => pcName(pc, c.root.includes('#'));
+  const root = nazwa(c.rootPc + n);
+  const bass = c.bassPc!=null ? '/'+nazwa(c.bassPc + n) : '';
   return root + suffix + bass;
 }
 

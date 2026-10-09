@@ -103,6 +103,32 @@ test('transpozycja zachowuje rodzaj akordu i bas', () => {
   for(let n = -11; n <= 11; n++) assert.equal(P(transposeChord('Dm7', n)).q, 'min');
 });
 
+test('transpozycja z tonacją docelową: pisownia idzie za tonacją i wraca do punktu wyjścia', () => {
+  const {transposeChord, pcNameInKey, keyUsesFlats} = L;
+  assert.equal(keyUsesFlats('E'), false);
+  assert.equal(keyUsesFlats('Eb'), true);
+  assert.equal(keyUsesFlats('Cm'), true, 'c-moll stoi na gamie E♭');
+  assert.equal(pcNameInKey(1, 'E'), 'C#');
+  assert.equal(pcNameInKey(1, 'Db'), 'Db');
+  assert.equal(pcNameInKey(6, 'Db'), 'Gb', 'w tonacji bemolowej G♭, nie F♯');
+
+  // to był błąd: E → D zapisywało Bm, a powrót D → E robił z niego D♭m
+  assert.equal(transposeChord('C#m', -2, 'D'), 'Bm');
+  assert.equal(transposeChord('Bm', 2, 'E'), 'C#m');
+  assert.equal(transposeChord('E/G#', -2, 'D'), 'D/F#');
+  assert.equal(transposeChord('C', 1, 'Db'), 'Db');
+  assert.equal(transposeChord('C', 1, 'C#m'), 'C#', 'moll z krzyżykami pisze krzyżykami');
+  assert.equal(transposeChord('C#m', 0, 'Db'), 'C#m', 'bez przesunięcia zapis zostaje nietknięty');
+
+  // tam i z powrotem, każdą drogą, dla wszystkich tonacji z listy
+  const {SONG_KEYS, przesuniecieTonacji} = load('js/theory.js', 'js/loop.js', 'js/lyrics.js', 'js/views/piosenki.js');
+  for(const {v: cel} of SONG_KEYS){
+    const n = przesuniecieTonacji('E', cel);
+    const tam = transposeChord('C#m7', n, cel);
+    assert.equal(transposeChord(tam, -n, 'E'), 'C#m7', `E → ${cel} → E (${tam})`);
+  }
+});
+
 test('gotowe pętle są poprawne', () => {
   const kategorie = new Set(LOOP_CATS.map(c => c.id));
   const nazwy = new Set();

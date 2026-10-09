@@ -158,6 +158,17 @@ function majorOfKey(keyName){
   if(isMinorKeyName(k)){ const pc=PC[k.slice(0,-1)]; const maj = pc===undefined ? null : byPc(pc+3); if(maj) return maj; }
   return byPc(PC[k]) || 'C';
 }
+/* Czy tonacja zapisuje się bemolami (F, B♭, E♭, A♭, D♭ i ich równoległe molowe). */
+function keyUsesFlats(keyName){
+  return (KEYS[majorOfKey(keyName)] || []).some(n => n.includes('b'));
+}
+/* Nazwa dźwięku w pisowni tonacji: w E-dur klasa 1 to C♯, w D♭-dur ten sam dźwięk to D♭.
+   Dzięki temu przeniesienie piosenki tam i z powrotem wraca do tego samego zapisu. */
+function pcNameInKey(pc, keyName){
+  pc = ((pc % 12) + 12) % 12;
+  return (keyUsesFlats(keyName) ? PC_NAME_FLAT : PC_NAME_SHARP)[pc];
+}
+
 // czy to tonacja, którą appka umie obsłużyć (dur z KEYS albo moll od dowolnego dźwięku)
 function isKnownKey(keyName){
   const k = String(keyName||'');

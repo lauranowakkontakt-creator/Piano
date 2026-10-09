@@ -1101,18 +1101,22 @@ const SEED_FIXES = [
 const SEED_REMOVED = ['seed-kotek', 'seed-widze-dom'];
 
 /* O ile półtonów przenieść akordy przy zmianie tonacji z → na (najkrótsza droga, −5…+6).
-   Równoległa dur/moll (E-dur → cis-moll) to te same akordy: 0. */
+   Liczymy po gamach durowych, na których stoją obie tonacje — bo to one dają akordy.
+   Dlatego równoległa dur/moll (E-dur → c♯-moll) to te same akordy: 0,
+   a E-dur → b-moll to +5 (b-moll stoi na gamie D), nie −5 od samych tonik. */
 function przesuniecieTonacji(z, na){
-  if(!z || !na || z===na || majorOfKey(z)===majorOfKey(na)) return 0;
-  const pc = k => PC[String(k).replace(/m$/,'')];
-  let d = ((pc(na) - pc(z)) % 12 + 12) % 12;
+  if(!z || !na || z===na) return 0;
+  const a = PC[majorOfKey(z)], b = PC[majorOfKey(na)];
+  if(a === undefined || b === undefined || a === b) return 0;
+  const d = ((b - a) % 12 + 12) % 12;
   return d > 6 ? d - 12 : d;
 }
-/* Lista akordów „[Zwrotka] C G | Am” przeniesiona o n półtonów — etykiety i kreski zostają. */
-function transposeSongText(text, n){
+/* Lista akordów „[Zwrotka] C G | Am” przeniesiona o n półtonów — etykiety i kreski zostają.
+   keyTo — tonacja docelowa, która decyduje o pisowni (♯ albo ♭). */
+function transposeSongText(text, n, keyTo){
   return String(text||'').split('\n').map(line=>{
     const lm = line.match(/^(\s*\[[^\]]+\]\s*)?(.*)$/);
-    return (lm[1]||'') + lm[2].split(/(\s+)/).map(t => t.trim() && parseChord(t) ? transposeChord(t, n) : t).join('');
+    return (lm[1]||'') + lm[2].split(/(\s+)/).map(t => t.trim() && parseChord(t) ? transposeChord(t, n, keyTo) : t).join('');
   }).join('\n');
 }
 
@@ -1258,14 +1262,17 @@ const ViewPiosenki = {
 
       /* --- piosenka bazowa: oznaczenie i powrót do oryginału --- */
       const bazaBox = h('div',{class:'baza'});
+      let pytaOBaze = false;     // czy pokazujemy pytanie „Twoje zmiany przepadną"
       function drawBaza(pytaj){
+        if(pytaj !== undefined) pytaOBaze = pytaj;
+        const pytamy = pytaOBaze;
         bazaBox.innerHTML='';
         if(!seedOf(s)){ bazaBox.hidden=true; return; }
         bazaBox.hidden=false;
         const zmieniona = seedZmieniona(s);
         bazaBox.append(h('span',null, zmieniona ? 'bazowa · zmieniona' : 'bazowa'));
-        if(!zmieniona) return;
-        if(!pytaj){
+        if(!zmieniona){ pytaOBaze = false; return; }
+        if(!pytamy){
           bazaBox.append(h('button',{type:'button',class:'baza-link',onclick:()=>drawBaza(true)},'przywróć oryginał'));
           return;
         }
@@ -1380,15 +1387,17 @@ const ViewPiosenki = {
         playChordSeq(items, (60/(s.bpm||90))*(s.beats||4), ()=>{ delete playLyr.dataset.on; playLyr.textContent='▶ Zagraj z tekstu'; },
           {loop:loopPref(), beats:s.beats||4, click:clickPref()});
       };
+      // akordy zapisujemy w pisowni tonacji, w której piosenka właśnie jest (s.key
+      // jest już ustawione na docelową) — inaczej E → D → E robi z C♯m jakieś D♭m
       function przeniesAkordy(n){
-        s.lyrics = transposeLyrics(s.lyrics||'', n);
-        s.chords = transposeSongText(s.chords||'', n);
+        s.lyrics = transposeLyrics(s.lyrics||'', n, s.key);
+        s.chords = transposeSongText(s.chords||'', n, s.key);
         fLyrics.value = s.lyrics;
       }
-      // ♭ / ♯ przenoszą tekst i razem z nim tonację
+      // ♭ / ♯ przenoszą tekst i razem z nim tonację (najpierw tonacja, bo z niej idzie pisownia)
       function transponujTekst(n){
-        przeniesAkordy(n);
         s.key = transposeKey(s.key, n); fKey.value = s.key;
+        przeniesAkordy(n);
         save(); drawLyrics(); drawSheet();
       }
       function drawLyrics(){

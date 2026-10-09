@@ -75,8 +75,9 @@ function lyricsPlain(text){
     l.empty ? '' : l.label ? '[' + l.label + ']' : (l.parts || []).map(p => p.text).join('')
   ).join('\n');
 }
-/* Przepisz tekst o n półtonów — zmienia tylko akordy w nawiasach, słowa zostają. */
-function transposeLyrics(text, n){
+/* Przepisz tekst o n półtonów — zmienia tylko akordy w nawiasach, słowa zostają.
+   keyTo — tonacja docelowa; jej pisownia (♯ albo ♭) decyduje o zapisie akordów. */
+function transposeLyrics(text, n, keyTo){
   return String(text || '').replace(/\[([^\]]*)\]/g, (cale, w) =>
-    parseChord(w) ? '[' + transposeChord(w, n) + ']' : cale);
+    parseChord(w) ? '[' + transposeChord(w, n, keyTo) + ']' : cale);
 }

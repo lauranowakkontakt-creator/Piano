@@ -97,5 +97,44 @@ test('zmiana tonacji: o ile przenieść akordy, a lista akordów zachowuje etyki
   assert.equal(przesuniecieTonacji('E', 'C#m'), 0, 'równoległa moll — te same akordy');
   assert.equal(przesuniecieTonacji('E', 'E'), 0);
   assert.equal(przesuniecieTonacji('Am', 'Em'), -5);
+  // dur → moll liczy się po gamie, na której moll stoi (b-moll stoi na D), nie po samej tonice
+  assert.equal(przesuniecieTonacji('E', 'Bm'), -2, 'b-moll = akordy D-dur, czyli cały ton w dół');
+  assert.equal(przesuniecieTonacji('Bb', 'C#m'), 6, 'c♯-moll = akordy E-dur');
+  assert.equal(przesuniecieTonacji('Am', 'C'), 0, 'a-moll → C-dur to te same akordy');
+  // każda droga tam i z powrotem znosi się do zera (modulo oktawa)
+  for(const {v: a} of SONG_KEYS) for(const {v: b} of SONG_KEYS)
+    assert.equal((przesuniecieTonacji(a, b) + przesuniecieTonacji(b, a)) % 12, 0, `${a} ↔ ${b}`);
   assert.equal(transposeSongText('[Zwrotka] C#m B E A | C#m\n[Refren — 2×] E B', -2), '[Zwrotka] Bm A D G | Bm\n[Refren — 2×] D A');
+  assert.equal(transposeSongText('[Zwrotka] C F', 1, 'Db'), '[Zwrotka] Db Gb', 'tonacja bemolowa → bemole');
+});
+
+test('zmiana tonacji tam i z powrotem wraca do tego samego zapisu — i piosenka nie zostaje „zmieniona"', () => {
+  const B = load('js/theory.js', 'js/loop.js', 'js/lyrics.js', 'js/views/piosenki.js');
+  const {przesuniecieTonacji, transposeSongText, transposeLyrics, seedZmieniona, SEED_POLA} = B;
+  assert.ok(SEED_POLA.includes('lyrics') && SEED_POLA.includes('key'), 'porównujemy tekst i tonację');
+
+  // tak, jak to robi zakładka: najpierw nowa tonacja, potem przeniesienie akordów w jej pisowni
+  const przenies = (song, na) => {
+    const n = przesuniecieTonacji(song.key, na);
+    const out = {...song, key: na};
+    if(n){ out.lyrics = transposeLyrics(song.lyrics, n, na); out.chords = transposeSongText(song.chords, n, na); }
+    return out;
+  };
+
+  for(const oryg of SEED_SONGS){
+    for(const {v: przez} of SONG_KEYS){
+      const wrocona = przenies(przenies(oryg, przez), oryg.key);
+      assert.equal(wrocona.lyrics, oryg.lyrics, `${oryg.id}: ${oryg.key} → ${przez} → ${oryg.key} (tekst)`);
+      assert.equal(wrocona.chords, oryg.chords, `${oryg.id}: ${oryg.key} → ${przez} → ${oryg.key} (akordy)`);
+      assert.equal(seedZmieniona(wrocona), false, `${oryg.id}: po powrocie przez ${przez} nie jest zmieniona`);
+    }
+  }
+
+  // ♭ / ♯ też: pół tonu w górę i z powrotem w dół
+  const {transposeKey} = load('js/theory.js', 'js/loop.js', 'js/setlista.js');
+  const oryg = SEED_SONGS[0];
+  const wyzej = {key: transposeKey(oryg.key, 1)};
+  wyzej.lyrics = transposeLyrics(oryg.lyrics, 1, wyzej.key);
+  const nizej = transposeLyrics(wyzej.lyrics, -1, transposeKey(wyzej.key, -1));
+  assert.equal(nizej, oryg.lyrics, '♯ +½ a potem ♭ −½ wraca do oryginału');
 });
