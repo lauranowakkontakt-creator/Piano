@@ -15,7 +15,7 @@ const ROUTES = {
   zrodla: ViewZrodla,
 };
 async function route(){
-  stopSeq(); if(typeof Ladder!=='undefined') Ladder.stop();
+  posprzataj(); stopSeq(); Ladder.stop(); uciszWszystko();
   const [name, ...rest] = (location.hash.replace(/^#/,'') || 'piosenki').split('/');
   const view = ROUTES[name] || ViewPiosenki;
   const sub = rest.join('/') || null;
@@ -24,12 +24,19 @@ async function route(){
   // zakładka, której nie ma w pasku (Druk, Źródła) — świeci się przycisk ☰
   document.querySelectorAll('.navbtn').forEach(b=>b.toggleAttribute('data-akt', !document.querySelector('.tabs a[href="#'+akt+'"]')));
   document.title = view.title + ' · Harmonia';
-  const root = document.getElementById('view');
-  root.innerHTML='';
+  // każde wejście dostaje własny kontener: widok, który doczytał dane z bazy za późno,
+  // rysuje do odpiętego i nie dokleja się do następnej zakładki
+  const root = h('div');
+  const main = document.getElementById('view');
+  main.replaceChildren(root);
+  const pierwszy = route.last === undefined;
   const sameTab = route.last === name;
   route.last = name;
   try{ await view.render(root, sub); }
   catch(e){ console.error(e); root.append(h('div',{class:'card'},'Coś poszło nie tak przy wyświetlaniu tej zakładki: '+e.message)); }
+  if(!root.isConnected) return;
+  // klawiatura i czytnik ekranu zaczynają od nowej treści, a nie od początku strony
+  if(!sameTab && !pierwszy) main.focus({preventScroll:true});
   if(!sameTab || !sub) window.scrollTo(0,0);
   else { const a=root.querySelector('article'); if(a && a.getBoundingClientRect().top<0) a.scrollIntoView({block:'start'}); }
   oznaczPrzewijalne(root);
@@ -37,6 +44,9 @@ async function route(){
 // rozmiary liczymy po narysowaniu, więc obrót telefonu trzeba przeliczyć od nowa
 window.addEventListener('resize', ()=>oznaczPrzewijalne(), {passive:true});
 window.addEventListener('hashchange', route);
+
+// „Przejdź do treści": zwykły odnośnik zmieniłby adres, a adres to u nas zakładka
+document.getElementById('pomin').addEventListener('click', e=>{ e.preventDefault(); document.getElementById('view').focus(); });
 
 /* ---------- nawigacja: menu „wszystko", przewijanie paska ---------- */
 const tabsBar = document.querySelector('.tabs');

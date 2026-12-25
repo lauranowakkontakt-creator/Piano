@@ -96,7 +96,12 @@ function navMenu(){
   }
 
   btn.onclick = przelacz;
-  document.addEventListener('keydown', e=>{ if(e.key === 'Escape') zamknij(); });
+  document.addEventListener('keydown', e=>{
+    if(e.key !== 'Escape' || panel.hidden) return;
+    zamknij();
+    // fokus wraca na przycisk, który otworzył menu (na telefonie to „Więcej")
+    [btn, ...document.querySelectorAll('.nav-wiecej')].find(b=>b.offsetParent || b.getClientRects().length)?.focus();
+  });
   document.addEventListener('click', e=>{
     if(panel.hidden) return;
     if(!panel.contains(e.target) && !e.target.closest('.navbtn,.nav-wiecej')) zamknij();

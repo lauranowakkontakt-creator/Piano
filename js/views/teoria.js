@@ -325,11 +325,7 @@ const LessonWidgets = {
       const c = parseChord(root+q);
       roots.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.k===root)));
       qs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.q===q)));
-      const names = c.pcs.map((p,i)=>{
-        // pisownia: bemolowa dla podstaw z b albo dla molowych tercji
-        const flat = root.includes('b') || ((q==='m'||q==='dim'||q==='7') && i>0 && !root.includes('#'));
-        return (flat?PC_NAME_FLAT:PC_NAME_SHARP)[p];
-      });
+      const pisownia = spellChord(c), names = c.pcs.map(p=>pisownia[p]);
       const fn = q==='' ? 't' : q==='m' ? 's' : 'd';
       const nm={}; const base=60+c.pcs[0];
       c.pcs.forEach((p,i)=>{ nm[base+((p-c.pcs[0]+12)%12)]=fmt(names[i]); });
@@ -400,7 +396,7 @@ const LessonWidgets = {
 const ViewTeoria = {
   title:'Teoria',
   render(root, sub){
-    const done = prefs.get('teoria.done',{});
+    const done = prefs.obiekt('teoria.done');
     let idx = Math.max(0, LESSONS.findIndex(l=>l.id===sub));
     if(!sub){ const last = prefs.get('teoria.last',null); const li=LESSONS.findIndex(l=>l.id===last); if(li>=0) idx=li; }
 

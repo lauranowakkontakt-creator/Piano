@@ -126,7 +126,7 @@ function drawSeqTree(hold, items, onPlayChord){
     xs.push(x);
   });
   const W = Math.max(640, x+80);
-  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Drzewo Twoich akordów'},hold);
+  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'group','aria-label':'Drzewo Twoich akordów'},hold);
   const narrow = window.innerWidth < 700;
   svg.style.width = narrow ? Math.round(W*0.62)+'px' : (W>1000 ? W+'px' : '100%');
   if(narrow || W>1000) hold.appendChild(h('div',{class:'hint',style:'position:sticky;left:8px;padding:0 8px 6px'},'↔ przesuń w bok, żeby zobaczyć całość'));
@@ -189,7 +189,7 @@ function drawSeqTree(hold, items, onPlayChord){
 function drawSeqCircle(hold, items, startKey, onAdd){
   hold.innerHTML='';
   const W=720, H=720, cx=W/2, cy=H/2, R1=290, R2=195, R3=110;
-  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Koło kwintowe z Twoją drogą'},hold);
+  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'group','aria-label':'Koło kwintowe z Twoją drogą'},hold);
   glowDefs(svg); stars(svg,W,H,90);
   [R1,R2].forEach(r=>sv('circle',{cx,cy,r,fill:'none',stroke:'#2a2a38','stroke-width':1},svg));
   const at=(i,r)=>{ const a=(i*30-90)*Math.PI/180; return [cx+Math.cos(a)*r, cy+Math.sin(a)*r]; };
@@ -253,7 +253,7 @@ const ViewPrzejscia = {
     let mode = prefs.get('przejscia.mode','tree');
     const save=()=>{ prefs.set('przejscia.seq',seq); prefs.set('przejscia.start',startSel); prefs.set('przejscia.mode',mode); };
 
-    const startSelect = h('select',{style:'width:auto'}, h('option',{value:'auto'},'sama zgadnij'), ...SONG_KEYS.map(k=>h('option',{value:k.v},k.l)));
+    const startSelect = h('select',{'aria-label':'Gama startowa',style:'width:auto'}, h('option',{value:'auto'},'sama zgadnij'), ...SONG_KEYS.map(k=>h('option',{value:k.v},k.l)));
     startSelect.value = startSel;
     const input = h('input',{class:'mono',placeholder:'np. C Am F G Eb …','aria-label':'Akordy (wpisz, oddziel spacją)'});
     const seqBox = h('div',{class:'seqbox'});
@@ -330,7 +330,7 @@ const ViewPrzejscia = {
         if(i>0 && it.key!==items[i-1].key) seqBox.append(h('span',{class:'keymark'},'→ '+keyNameLabel(it.key)));
         const fn = it.status==='bad'||it.status==='none'||it.status==='junk' ? 'x' : it.fn;
         const chip = h('span',{class:'chord-chip '+fn,title: it.status==='bad'?'nie pasuje do '+keyNameLabel(it.from):FN_NAME[fn]||''},
-          fmt(it.text), it.rn?h('span',{class:'deg'},it.rn):null,
+          h('button',{type:'button',class:'nazwa'}, fmt(it.text)), it.rn?h('span',{class:'deg'},it.rn):null,
           h('button',{type:'button',class:'rm',title:'usuń','aria-label':'usuń '+it.text,onclick:(e)=>{ e.stopPropagation(); seq.splice(i,1); save(); draw(); }},'×'));
         chip.onclick=()=>{ if(it.c){ strike(it.c.pcs,1.1,0,it.c.bassPc); ring(chip,'lit'); } };
         it.chip=chip;
@@ -342,7 +342,7 @@ const ViewPrzejscia = {
       status.innerHTML = !seq.length ? '' :
         `Start: <b>${keyNameLabel(sk)}</b>${startSel==='auto'?' (zgadnięta)':''}` +
         (keysUsed.length>1 ? ` · droga: ${keysUsed.map(k=>'<b>'+keyNameLabel(k)+'</b>').join(' → ')}` : ' · wszystko w jednej gamie') +
-        (bads.length ? ` · <span style="color:var(--bad)">${bads.length} ${bads.length===1?'akord nie pasuje':'akordy nie pasują'}</span> — podpowiedzi niżej` : (seq.length?' · <span class="t-c">wszystkie przejścia płynne ✓</span>':''));
+        (bads.length ? ` · <span style="color:var(--bad)">${bads.length} ${odmiana(bads.length,'akord nie pasuje','akordy nie pasują','akordów nie pasuje')}</span> — podpowiedzi niżej` : (seq.length?' · <span class="t-c">wszystkie przejścia płynne ✓</span>':''));
       // wizualizacja
       vizHold.innerHTML='';
       if(mode==='tree'){ current.tree = drawSeqTree(vizHold, items, (it,g)=>{ if(it.c){ strike(it.c.pcs); pulse(g); } }); current.circle=null; }
@@ -367,7 +367,7 @@ const ViewPrzejscia = {
             h('h3',null, h('span',{style:'color:var(--bad)'},fmt(it.text)), ` nie pasuje do ${keyNameLabel(it.from)}`),
             h('p',{class:'muted',style:'margin:0;font-size:.9rem'},
               `Najbliżej pasuje do `, h('b',null,keyNameLabel(it.key)), ` (tam to ${it.rn}, ${FN_NAME[it.realFn].toLowerCase()})`,
-              d? ` — ${d} ${d===1?'krok':d<5?'kroki':'kroków'} po kole kwintowym.` : ' — to te same dźwięki, tylko inny dom.',
+              d? ` — ${d} ${odmiana(d,'krok','kroki','kroków')} po kole kwintowym.` : ' — to te same dźwięki, tylko inny dom.',
               it.prevText? ` Poprzedni akord (${fmt(it.prevText)}) nie jest wspólny dla obu gam, więc ucho dostaje „skok".`:''),
             it.smooth.length ? h('div',{class:'opt'}, h('span',{class:'lbl'},d>1?'płynnie, przez sąsiednie gamy:':'płynnie, przez most:'), chordRow(it.smooth),
               h('button',{class:'btn small',onclick:()=>listen(it.smooth)},'▶ posłuchaj'), h('button',{class:'btn small primary',onclick:()=>insert(it.smooth)},'wstaw')) : null,

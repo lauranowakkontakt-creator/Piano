@@ -75,6 +75,11 @@ function srsTouchDay(state, now=Date.now()){
   }
   return state;
 }
+/* Ile dni serii pokazać dziś: seria przerwana (ostatni raz przedwczoraj albo dawniej) to 0. */
+function srsSeria(state, now=Date.now()){
+  const today = dayKey(now), {last, days} = state.streak;
+  return last === today || last === prevDayKey(today) ? days : 0;
+}
 /* Zapisz odpowiedź. ok = czy dobrze. Zwraca zaktualizowany stan (ten sam obiekt). */
 function srsAnswer(state, id, ok, now=Date.now()){
   srsTouchDay(state, now);

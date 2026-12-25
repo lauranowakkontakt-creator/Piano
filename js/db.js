@@ -14,8 +14,13 @@ const DB = (()=>{
         if(!db.objectStoreNames.contains('audio')) db.createObjectStore('audio',{keyPath:'id'});
         if(!db.objectStoreNames.contains('pdf')) db.createObjectStore('pdf',{keyPath:'id'});
       };
-      rq.onsuccess = ()=>res(rq.result);
-      rq.onerror = ()=>rej(rq.error);
+      rq.onsuccess = ()=>{
+        const db = rq.result;
+        db.onversionchange = ()=>{ db.close(); dbp = null; };   // appka w drugiej karcie robi aktualizację
+        db.onclose = ()=>{ dbp = null; };
+        res(db);
+      };
+      rq.onerror = ()=>{ dbp = null; rej(rq.error); };          // następna próba ma szansę się udać
     });
     return dbp;
   }
@@ -42,4 +47,9 @@ const DB = (()=>{
     delPdf(id){ return tx('pdf','readwrite',s=>s.delete(id)); },
   };
 })();
+/* Prosi przeglądarkę, żeby nie kasowała danych, gdy brakuje miejsca. Wołane dopiero,
+   gdy jest czego pilnować (własna piosenka albo wczytana kopia). */
+function pilnujDanych(){
+  try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{}); }catch(e){ /* brak wsparcia */ }
+}
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }

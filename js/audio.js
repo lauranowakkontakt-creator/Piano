@@ -6,7 +6,8 @@
    ============================================================ */
 let ctx, master, dryBus, wetBus;
 function audio(){
-  if(ctx){ if(ctx.state==='suspended') ctx.resume(); return; }
+  if(ctx){ if(ctx.state!=='running') ctx.resume(); return; }   // iPhone ma też stan „interrupted" (np. po telefonie)
+  trybDzwieku('playback');
   ctx = new (window.AudioContext||window.webkitAudioContext)();
   const comp = ctx.createDynamicsCompressor();          // chroni przed przesterem przy akordach
   comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 3.5;
@@ -19,6 +20,30 @@ function audio(){
   master.connect(dryBus); dryBus.connect(comp);
   master.connect(verb); verb.connect(wetBus); wetBus.connect(comp);
 }
+/* Na iPhonie boczny przełącznik wyciszenia ucisza też strony — chyba że powiemy, że to
+   odtwarzacz ('playback'). Przy nagrywaniu mikrofonem potrzebny jest 'play-and-record'. */
+function trybDzwieku(typ){
+  try{ if(navigator.audioSession) navigator.audioSession.type = typ; }catch(e){ /* starsza przeglądarka — trudno */ }
+}
+
+/* ---------- co teraz brzmi ----------
+   Każdy zaplanowany dźwięk oddaje {koniec, cisza()}. Dzięki temu „Stop" i zmiana zakładki
+   naprawdę uciszają pianino, zamiast czekać, aż akord sam wybrzmi. */
+const brzmiace = new Set();
+function glos(env, zrodla, koniec){
+  const g = {koniec, cisza(){
+    if(!brzmiace.delete(g)) return;
+    const t = ctx.currentTime;
+    env.gain.cancelScheduledValues(t);
+    env.gain.setTargetAtTime(0, t, .03);        // krótkie wygaszenie, żeby nie trzasnęło
+    zrodla.forEach(z=>z.stop(t+.2));
+  }};
+  brzmiace.add(g);
+  zrodla[0].onended = ()=>brzmiace.delete(g);
+  return g;
+}
+function uciszWszystko(){ [...brzmiace].forEach(g=>g.cisza()); }
+
 const midiToFreq = m => 440*Math.pow(2,(m-69)/12);
 
 // pogłos małej sali: szum stereo z wykładniczym wygaszaniem
@@ -52,13 +77,15 @@ function hammerNoise(){
   return noiseBuf;
 }
 
-/* jeden dźwięk fortepianu. when = za ile sekund od teraz, dur = kiedy puszczasz klawisz, vel 0..1 */
+/* jeden dźwięk fortepianu. when = za ile sekund od teraz, dur = kiedy puszczasz klawisz, vel 0..1.
+   Zwraca głos (patrz glos()), który można uciszyć przed czasem. */
 function pianoNote(midi, dur, when=0, vel=.7){
   const t = ctx.currentTime + Math.max(0, when);
   const f = midiToFreq(midi);
   const sustain = Math.min(7, Math.max(.7, 3.2*Math.pow(261.6/f, .55)));  // ile brzmi, gdy trzymasz klawisz
   const peak = .19*vel*Math.min(1.25, Math.pow(261.6/f, .12));
   const env = ctx.createGain();
+  env.gain.value = 0;
   env.gain.setValueAtTime(0, t);
   env.gain.linearRampToValueAtTime(peak, t+.004);
   env.gain.setTargetAtTime(peak*.42, t+.004, .09);           // szybki spadek po uderzeniu
@@ -71,29 +98,32 @@ function pianoNote(midi, dur, when=0, vel=.7){
   lp.frequency.setTargetAtTime(Math.max(f*1.6, 380), t+.01, .35+sustain*.12);
   lp.connect(env); env.connect(master);
   const stopAt = off + .6;
-  [-2.4, .3, 2.7].forEach((cents,k)=>{
+  const struny = [-2.4, .3, 2.7].map((cents,k)=>{
     const o = ctx.createOscillator(); o.setPeriodicWave(pianoWave(midi));
     o.frequency.value = f; o.detune.value = cents;
     const g = ctx.createGain(); g.gain.value = k===1 ? .5 : .28;
     o.connect(g); g.connect(lp); o.start(t); o.stop(stopAt);
+    return o;
   });
   // stuk młoteczka
   const nz = ctx.createBufferSource(); nz.buffer = hammerNoise();
   const bp = ctx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value = Math.min(9000, f*3.5); bp.Q.value = .9;
   const ng = ctx.createGain(); ng.gain.setValueAtTime(peak*.35*vel, t); ng.gain.exponentialRampToValueAtTime(.0001, t+.035);
   nz.connect(bp); bp.connect(ng); ng.connect(master); nz.start(t); nz.stop(t+.05);
+  return glos(env, [...struny, nz], stopAt);
 }
 // zgodność ze starszym kodem: tone(midi, dur, when, amp)
-function tone(midi, dur, when, amp=1){ pianoNote(midi, dur, when, Math.min(1, .55*amp)); }
+function tone(midi, dur, when, amp=1){ return pianoNote(midi, dur, when, Math.min(1, .55*amp)); }
 // długi, równy dźwięk do śpiewania (fortepian by wygasł)
 function padTone(midi, dur, when=0, amp=1){
   const t = ctx.currentTime + when, f = midiToFreq(midi);
   [['triangle',.09],['sine',.07]].forEach(([type,a])=>{
     const o=ctx.createOscillator(); o.type=type; o.frequency.value=f;
-    const g=ctx.createGain();
+    const g=ctx.createGain(); g.gain.value=0;
     g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(a*amp,t+.08);
     g.gain.setValueAtTime(a*amp,t+dur-.3); g.gain.linearRampToValueAtTime(0,t+dur);
     o.connect(g); g.connect(master); o.start(t); o.stop(t+dur+.05);
+    glos(g, [o], t+dur+.05);
   });
 }
 
@@ -110,14 +140,14 @@ function voicing(pcs, bassPc){
   const bass = 48 + bp - (bp>7 ? 12 : 0);     // lewa ręka: E2–G3
   return [bass, ...up];
 }
-/* akord: bas + prawa ręka. voiced = gotowe dźwięki prawej ręki (np. z płynnego prowadzenia głosów) */
+/* akord: bas + prawa ręka; zwraca listę głosów. voiced = gotowe dźwięki prawej ręki (np. z płynnego prowadzenia głosów) */
 function strike(pcs, dur=1.0, when=0, bassPc=null, voiced=null){
   audio();
   const v = voicing(pcs, bassPc);
   const right = voiced && voiced.length ? voiced : v.slice(1);
   const vel = .62 - Math.min(.14, Math.max(0, right.length-3)*.05);
-  pianoNote(v[0], dur, when, vel+.08);
-  right.forEach((m,i)=> pianoNote(m, dur, when + .006*(i+1), vel));   // lekkie rozłożenie jak palcami
+  return [pianoNote(v[0], dur, when, vel+.08),
+    ...right.map((m,i)=> pianoNote(m, dur, when + .006*(i+1), vel))];   // lekkie rozłożenie jak palcami
 }
 function playMidi(midi, dur=0.9, when=0){ audio(); pianoNote(midi, Math.max(dur,.6), when, .72); }
 // melodia: tablica midi, co step sekund
@@ -139,8 +169,9 @@ function playClick(when, accent){
   audio();
   const t = ctx.currentTime + Math.max(0, when);
   const o=ctx.createOscillator(); o.type='square'; o.frequency.value = accent?1600:1100;
-  const g=ctx.createGain(); g.gain.setValueAtTime(0.0001,t);
+  const g=ctx.createGain(); g.gain.value=0; g.gain.setValueAtTime(0.0001,t);
   g.gain.exponentialRampToValueAtTime(accent?.08:.05,t+0.002);
   g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
   o.connect(g); g.connect(dryBus); o.start(t); o.stop(t+0.06);
+  return glos(g, [o], t+0.06);
 }

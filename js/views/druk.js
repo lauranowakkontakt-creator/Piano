@@ -85,8 +85,7 @@ ${ORDER.map(k=>{ const c=chordsFor(k); const g=a=>a.map(i=>fmt(c[i].name)).join(
 </table>`;
   return s;
 }
-async function sheetSong(id){
-  const s = await DB.getSong(id);
+function sheetSong(s){
   const sheet = h('div',{class:'sheet'});
   if(!s){ sheet.append(h('p',null,'Nie znaleziono piosenki.')); return sheet; }
   sheet.append(h('h2',null,s.title||'(bez tytułu)'),
@@ -106,20 +105,7 @@ async function sheetSong(id){
   if(s.lyrics && s.lyrics.trim()){
     sheet.append(h('h3',{style:'font-family:Fraunces,serif;color:#111;margin:16px 0 6px'},'Tekst'));
     const box = h('div',{class:'lyr'});
-    parseLyrics(s.lyrics).forEach(l=>{
-      if(l.empty){ box.append(h('div',{class:'lyr-przerwa'})); return; }
-      if(l.label){ box.append(h('div',{class:'lyr-label'}, l.label)); return; }
-      const line = h('div',{class:'lyr-line'});
-      l.parts.forEach(part=>{
-        const kol = h('span',{class:'lyr-part'});
-        kol.append(part.chord
-          ? h('span',{class:'lyr-ch '+functionIn(part.chord, s.key).fn}, fmt(part.chord.text))
-          : h('span',{class:'lyr-ch pusty','aria-hidden':'true'}));
-        kol.append(h('span',{class:'lyr-tx'}, part.text || ' '));
-        line.append(kol);
-      });
-      box.append(line);
-    });
+    lyricsInto(box, parseLyrics(s.lyrics), s.key, {graj:false});
     sheet.append(box);
   }
 
@@ -141,6 +127,16 @@ async function sheetSong(id){
   return sheet;
 }
 
+/* Piosenki z setlisty po kolei, każda w tonacji wybranej w setliście. */
+async function piosenkiSetlisty(id){
+  const lista = sanitizeSetlisty(prefs.get(SETLISTY_KLUCZ, [])).find(l=>l.id===id);
+  const songs = await DB.allSongs();
+  return (lista ? lista.items : []).flatMap(it=>{
+    const s = songs.find(x=>x.id===it.songId);
+    return s ? [piosenkaPrzeniesiona(s, it.shift)] : [];
+  });
+}
+
 const ViewDruk = {
   title:'Druk',
   async render(root, sub){
@@ -150,14 +146,18 @@ const ViewDruk = {
         h('h1',null,'Ściągawki ', h('em',null,'do druku')),
         h('p',{class:'lead'},'Zaznacz gamy, sprawdź podgląd i kliknij „Drukuj". Każda gama to osobna kartka A4. W oknie drukowania możesz też wybrać „Zapisz jako PDF".')));
     const out = h('div');
-    if(sub && sub.startsWith('song/')){
+    const [co, idTxt] = String(sub||'').split('/');
+    if(co==='song' || co==='setlista'){
+      const wroc = co==='song' ? ['#piosenki/'+idTxt,'← wróć do piosenki'] : ['#setlista/'+idTxt,'← wróć do setlisty'];
       root.append(h('div',{class:'row no-print'},
         h('button',{class:'btn primary',onclick:()=>window.print()},'🖨 Drukuj / PDF'),
-        h('a',{class:'btn',href:'#piosenki/'+sub.slice(5)},'← wróć do piosenki')), out);
-      out.append(await sheetSong(sub.slice(5)));
+        h('a',{class:'btn',href:wroc[0]},wroc[1])), out);
+      const kartki = co==='song' ? [await DB.getSong(idZAdresu(idTxt))] : await piosenkiSetlisty(idTxt);
+      if(!kartki.length) out.append(h('div',{class:'empty no-print'},'Ta setlista jest pusta.'));
+      out.append(...kartki.map(sheetSong));
       return;
     }
-    const sel = new Set(prefs.get('druk.keys',['C','G']));
+    const sel = new Set(prefs.lista('druk.keys',['C','G']));
     let general = prefs.get('druk.general',true);
     const ctr = h('div',{class:'print-controls no-print'});
     const g = h('label',null, h('input',{type:'checkbox',checked:general,onchange:e=>{ general=e.target.checked; prefs.set('druk.general',general); draw(); }}), 'ściąga ogólna');
@@ -175,6 +175,7 @@ const ViewDruk = {
       if(general) out.append(sheetGeneral());
       ALL_KEYS.filter(k=>sel.has(k)).forEach(k=>out.append(sheetForKey(k)));
       if(!out.children.length) out.append(h('div',{class:'empty no-print'},'Zaznacz przynajmniej jedną gamę.'));
+      oznaczPrzewijalne(out);
     }
     draw();
   }

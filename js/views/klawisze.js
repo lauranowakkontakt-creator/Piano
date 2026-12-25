@@ -15,11 +15,15 @@ const ViewKlawisze = {
     if(!isKnownKey(key)) key = 'C';
     let scaleKey = prefs.get('klawisze.scale', 'C');
     if(!FINGERING_KEYS.includes(scaleKey)) scaleKey = 'C';
-    let hand = prefs.get('klawisze.hand', 'rh');
-    let oktawa = prefs.get('klawisze.oct', 1);
-    let sustainKbd = false;
+    let hand = prefs.jedno('klawisze.hand', ['rh','lh'], 'rh');
+    let oktawa = prefs.liczba('klawisze.oct', -1, 3, 1);
 
-    const grane = new Set();        // co brzmi: mysz, klawiatura i MIDI razem
+    // co brzmi — każde źródło osobno, żeby puszczenie w jednym nie gasiło drugiego
+    const klikniete = new Set();    // myszka i palec: klik włącza, drugi klik puszcza
+    const trzymane = new Map();     // klawisz komputera (e.code) → dźwięk
+    const pedal = new Set();        // puszczone klawisze, które trzyma Shift
+    let shift = false;
+    const grane = ()=>[...new Set([...klikniete, ...trzymane.values(), ...pedal, ...midi.held.notes()])].sort((a,b)=>a-b);
     let run = null;                 // trwające ćwiczenie „zagraj gamę"
 
     /* ---------- szkielet ---------- */
@@ -69,21 +73,19 @@ const ViewKlawisze = {
         ? 'Gra: ' + st.devices.join(', ')
         : 'Połączono, ale nie widzę żadnego pianina. Sprawdź kabel i włącz instrument.';
     };
-    const zGrania = (msg, held)=>{
-      if(msg.type === 'on'){ playMidi(msg.note, 1.4); zagrane(msg.note); }
-      grane.clear();
-      held.notes().forEach(m=>grane.add(m));
+    const zGrania = msg=>{
+      if(msg.type === 'on'){ playMidi(msg.note, 1.4); zagrane(msg.note); klikniete.clear(); pedal.clear(); }
       if(run && msg.type === 'on') krokGamy(msg.note);
       odswiezGrane();
     };
-    const odepnijMidi = midiSubscribe(zGrania, pokazStatus);
+    naWyjscie(midiSubscribe(zGrania, pokazStatus));   // samo połączenie zostaje — inne zakładki też z niego korzystają
     status.append(h('div',{class:'row',style:'gap:10px;flex-wrap:wrap'}, btnMidi, midiTxt));
 
     /* ---------- wybór tonacji do analizy ---------- */
     keyRowHold.append(
       h('span',{class:'muted'},'Patrzę na to w tonacji:'),
       segBar(SONG_KEYS.slice(0,12).map(k=>k.v), key, v=>{ key = v; prefs.set('klawisze.key', v); odswiezGrane(); }, fmt),
-      h('button',{class:'btn small ghost',onclick:()=>{ grane.clear(); midi.held.clear(); odswiezGrane(); }},'wyczyść'));
+      h('button',{class:'btn small ghost',onclick:()=>{ klikniete.clear(); trzymane.clear(); pedal.clear(); midi.held.clear(); odswiezGrane(); }},'wyczyść'));
 
     function segBar(values, current, onPick, label=String){
       const box = h('div',{class:'seg'});
@@ -104,7 +106,7 @@ const ViewKlawisze = {
     // dzięki temu da się wyklikać cały akord i zobaczyć jego nazwę
     function klik(m){
       playMidi(m, 1.3);
-      if(grane.has(m)) grane.delete(m); else grane.add(m);
+      if(!klikniete.delete(m)) klikniete.add(m);
       if(run) krokGamy(m);
       odswiezGrane();
     }
@@ -121,9 +123,9 @@ const ViewKlawisze = {
       const x = c4.getBoundingClientRect().left - kbdHold.getBoundingClientRect().left + kbdHold.scrollLeft;
       kbdHold.scrollLeft = Math.max(0, x - 12);
     });
-    function rysujKbd(){
+    function rysujKbd(nuty){
       kbdSvg.querySelectorAll('rect.on-x').forEach(r=>r.classList.remove('on-x'));
-      grane.forEach(m=>{
+      nuty.forEach(m=>{
         const r = kbdSvg.querySelector(`rect[data-midi="${m}"]`);
         if(r) r.classList.add('on-x');
       });
@@ -131,8 +133,8 @@ const ViewKlawisze = {
 
     /* ---------- tablica: co właśnie gram ---------- */
     function odswiezGrane(){
-      rysujKbd();
-      const nuty = [...grane].sort((a,b)=>a-b);
+      const nuty = grane();
+      rysujKbd(nuty);
       const sharp = SHARP_KEYS.includes(majorOfKey(key));
       tablica.innerHTML = '';
       if(!nuty.length){
@@ -217,7 +219,7 @@ const ViewKlawisze = {
       const kroki = run.seq.length;
       if(run.done){
         runBox.append(h('p',{class:'kl-verdict ' + (run.bledy ? 'bad' : 'good')},
-          run.bledy ? `Gama zagrana — ${run.bledy} ${run.bledy===1?'pomyłka':'pomyłek'} po drodze.` : 'Cała gama bez pomyłki! 🎉'),
+          run.bledy ? `Gama zagrana — ${run.bledy} ${odmiana(run.bledy,'pomyłka','pomyłki','pomyłek')} po drodze.` : 'Cała gama bez pomyłki! 🎉'),
           h('button',{class:'btn small',onclick:startRun},'jeszcze raz'));
         return;
       }
@@ -239,43 +241,40 @@ const ViewKlawisze = {
     }
 
     /* ---------- klawiatura komputera ---------- */
-    const wcisniete = new Map();   // klawisz komputera → dźwięk, żeby puszczenie zdjęło właściwy
-    const onDown = e=>{
-      if(!root.isConnected){ sprzataj(); return; }
-      if(e.target.matches('input,textarea,select')) return;
-      if(e.key === 'Shift'){ sustainKbd = true; return; }
+    // z Shiftem „z" staje się „Z", a „2" — „@", dlatego klawisz poznajemy po e.code, a nie po znaku
+    const idKlawisza = e => e.code || e.key.toLowerCase();
+    const znak = e => e.code === 'Comma' ? ',' : /^Digit\d$/.test(e.code) ? e.code.slice(5) : e.key;
+    sluchajDoWyjscia('keydown', e=>{
+      if(skrotSystemowy(e) || e.target.matches('input,textarea,select')) return;
+      if(e.key === 'Shift'){ shift = true; return; }
       if(e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
         oktawa = Math.max(-1, Math.min(3, oktawa + (e.key === 'ArrowRight' ? 1 : -1)));
         prefs.set('klawisze.oct', oktawa);
+        komunikat('Klawiatura komputera gra od C' + (3 + oktawa) + '.');
         e.preventDefault();
         return;
       }
-      const m = keyToMidi(e.key, oktawa);
-      if(m === null || wcisniete.has(e.key)) return;     // autopowtarzanie klawisza nie gra drugi raz
+      const m = keyToMidi(znak(e), oktawa), id = idKlawisza(e);
+      if(m === null || trzymane.has(id)) return;         // autopowtarzanie klawisza nie gra drugi raz
       e.preventDefault();
-      wcisniete.set(e.key, m);
+      if(!shift) pedal.clear();                          // akord po puszczeniu Shiftu widać do następnego dźwięku
+      trzymane.set(id, m);
       playMidi(m, 1.3);
       zagrane(m);
-      grane.add(m);
       if(run) krokGamy(m);
       odswiezGrane();
-    };
+    });
     // puszczenie klawisza zdejmuje dźwięk — chyba że trzymasz Shift (pedał)
-    const onUp = e=>{
-      if(e.key === 'Shift'){ sustainKbd = false; return; }
-      const m = wcisniete.get(e.key);
-      wcisniete.delete(e.key);
-      if(m === undefined || sustainKbd) return;
-      grane.delete(m);
+    sluchajDoWyjscia('keyup', e=>{
+      if(e.key === 'Shift'){ shift = false; return; }
+      const id = idKlawisza(e), m = trzymane.get(id);
+      if(m === undefined) return;
+      trzymane.delete(id);
+      if(shift) pedal.add(m);
       odswiezGrane();
-    };
-    function sprzataj(){
-      document.removeEventListener('keydown', onDown);
-      document.removeEventListener('keyup', onUp);
-      odepnijMidi();          // samo połączenie zostaje — inne zakładki też z niego korzystają
-    }
-    document.addEventListener('keydown', onDown);
-    document.addEventListener('keyup', onUp);
+    });
+    // po przejściu do innego okna puszczenie klawisza już do nas nie dotrze
+    sluchajDoWyjscia('blur', ()=>{ shift = false; trzymane.clear(); pedal.clear(); odswiezGrane(); }, window);
 
     odswiezGrane();
     rysujGame();
