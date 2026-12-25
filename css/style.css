@@ -190,7 +190,7 @@ label.f{display:block;font-size:.82rem;color:var(--muted);margin:12px 0 5px}
 }
 .node:hover{transform:translateY(-1px)}
 .node:active{transform:translateY(1px)}
-.node .rn{font-family:"JetBrains Mono",monospace;font-size:.72rem;color:var(--faint);letter-spacing:.06em}
+.node .rn{font-family:"JetBrains Mono",monospace;font-size:.72rem;color:var(--muted);letter-spacing:.06em}
 .node .name{font-family:Fraunces,serif;font-size:1.5rem;font-weight:600;line-height:1;margin:3px 0 8px}
 .chipnotes{display:flex;flex-wrap:wrap;gap:4px}
 .chipnotes span{font-family:"JetBrains Mono",monospace;font-size:.72rem;color:var(--muted);padding:2px 6px;border-radius:6px;background:var(--surface2)}
@@ -199,7 +199,7 @@ label.f{display:block;font-size:.82rem;color:var(--muted);margin:12px 0 5px}
 .node.d{border-color:var(--dom-dim);background:var(--dom-soft)}   .node.d .name{color:var(--dom)}
 .node.o{border-color:var(--out-dim);background:var(--out-soft)}   .node.o .name{color:var(--out)}
 .node.x{border-color:var(--bad);background:var(--bad-soft)} .node.x .name{color:var(--bad)}
-.node .to{font-size:.7rem;color:var(--faint);margin-top:4px}
+.node .to{font-size:.7rem;color:var(--muted);margin-top:4px}
 .ring.t,.lit.t{box-shadow:0 0 0 2px var(--tonic),0 8px 30px var(--tonic-glow)!important}
 .ring.s,.lit.s{box-shadow:0 0 0 2px var(--sub),0 8px 30px var(--sub-glow)!important}
 .ring.d,.lit.d{box-shadow:0 0 0 2px var(--dom),0 8px 30px var(--dom-glow)!important}
@@ -219,7 +219,7 @@ label.f{display:block;font-size:.82rem;color:var(--muted);margin:12px 0 5px}
   padding:4px 9px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);
   color:var(--text);transition:box-shadow .15s ease,transform .15s ease;
 }
-.seq b .deg,.chord-chip .deg{color:var(--faint);font-weight:500;font-size:.72rem;margin-left:5px}
+.seq b .deg,.chord-chip .deg{color:var(--muted);font-weight:500;font-size:.72rem;margin-left:5px}
 .seq b.t,.chord-chip.t{color:var(--tonic);border-color:var(--tonic-dim)}
 .seq b.s,.chord-chip.s{color:var(--sub);border-color:var(--sub-dim)}
 .seq b.d,.chord-chip.d{color:var(--dom);border-color:var(--dom-dim)}
@@ -395,9 +395,9 @@ audio{width:100%;margin-top:6px}
 .sheet .fing-k i{font-style:normal;font-family:"JetBrains Mono",monospace;font-size:.95rem;color:#111}
 .sheet .fing-k.pod{border-color:#a16207;border-width:2px}
 .sheet .fing-k.pod i{color:#a16207}
-.sheet .foot{margin-top:12px;font-size:.75rem;color:#777}
+.sheet .foot{margin-top:12px;font-size:.75rem;color:#666}
 .sheet .song-line{font-family:"JetBrains Mono",monospace;font-size:1.05rem;margin:6px 0;display:flex;flex-wrap:wrap;gap:10px}
-.sheet .song-line .ll{font-family:var(--font-sans);font-size:.72rem;color:#777;width:100%;margin-bottom:-6px}
+.sheet .song-line .ll{font-family:var(--font-sans);font-size:.72rem;color:#666;width:100%;margin-bottom:-6px}
 
 footer.site{margin-top:50px;color:var(--faint);font-size:.8rem}
 
@@ -436,6 +436,7 @@ footer.site{margin-top:50px;color:var(--faint);font-size:.8rem}
 .seqbox{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:44px;padding:10px;border-radius:12px;border:1px dashed var(--line2);background:var(--bg2)}
 .seqbox .chord-chip{display:inline-flex;align-items:center;gap:4px}
 .seqbox .chord-chip .rm{margin-left:4px;color:var(--faint);font-weight:400;cursor:pointer;padding:0 2px;background:none;border:0;font:inherit;line-height:1}
+.seqbox .chord-chip .nazwa{font:inherit;color:inherit;background:none;border:0;padding:2px;margin:-2px;cursor:pointer;min-height:24px;min-width:24px}
 .seqbox .chord-chip .rm:hover{color:var(--bad)}
 .keymark{font-size:.72rem;font-weight:600;color:var(--tonic);padding:2px 8px;border-radius:999px;border:1px dashed var(--tonic-dim)}
 .palette .nodes{grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:6px}
@@ -653,7 +654,7 @@ footer.site{margin-top:50px;color:var(--faint);font-size:.8rem}
   .topbar .in{gap:8px}
 }
 .stylewrap{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
-.stylewrap > summary{cursor:pointer;list-style:none;display:flex;gap:8px;align-items:baseline}
+.stylewrap > summary{cursor:pointer;min-height:28px;list-style:none;display:flex;gap:8px;align-items:baseline}
 .stylewrap > summary::-webkit-details-marker{display:none}
 .stylewrap > summary::before{content:'▸';color:var(--faint);font-size:.8rem}
 .stylewrap[open] > summary::before{content:'▾'}
@@ -722,7 +723,8 @@ footer.site{margin-top:50px;color:var(--faint);font-size:.8rem}
   /* akordy do kliknięcia w prozie i w tabelach: niżej niż 44 px, bo stoją w tekście,
      ale na tyle duże, żeby trafić palcem */
   .neigh .shared button,.nx .chord-chip,.dbc{min-height:42px;padding:10px 12px}
-  .seqbox .chord-chip{min-height:44px}
+  .seqbox .chord-chip,button.chord-chip{min-height:44px}
+  .seqbox .chord-chip .nazwa{min-height:44px;min-width:32px;margin:-4px -2px}
   .listen{min-height:36px;padding:6px 12px}
   input[type=range]{height:40px}
   .baza-link{min-height:34px;display:inline-flex;align-items:center}
@@ -792,9 +794,10 @@ span.lyr-ch{cursor:default}
 .sl-scena-head h1{margin:6px 0 10px}
 .sl-wejscie{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 0}
 .sl-tekst{margin-top:18px}
-.sl-scena .lyr{font-size:1.3rem;line-height:1.45}
-.sl-scena .lyr-ch{font-size:1rem}
-.sl-scena .chord-chip{font-size:1.05rem;padding:6px 11px}
+.sl-scena .lyr{font-size:calc(1.3rem*var(--litery,1));line-height:1.45}
+.sl-scena .lyr-ch{font-size:calc(1rem*var(--litery,1))}
+.sl-scena button.lyr-ch{min-width:24px;min-height:28px;text-align:left}      /* samo „A” miało 15 px — nie do trafienia */
+.sl-scena .chord-chip{font-size:calc(1.05rem*var(--litery,1));padding:6px 11px}
 .sl-dalej{margin-top:26px}
 .sl-dalej h2{margin:2px 0 6px}
 .sl-pasek{position:sticky;bottom:0;z-index:15;display:flex;justify-content:space-between;align-items:center;gap:10px;
@@ -809,5 +812,45 @@ span.lyr-ch{cursor:default}
   .sl-przejscie{margin-left:15px;padding-left:20px}
   .sl-prz-head{margin-left:-30px}
   .sl-pasek{bottom:calc(68px + env(safe-area-inset-bottom,0px));padding-bottom:12px}
-  .sl-scena .lyr{font-size:1.15rem}
+  .sl-scena .lyr{font-size:calc(1.15rem*var(--litery,1))}
+  .sl-scena .lyr-ch{font-size:calc(.95rem*var(--litery,1))}
 }
+
+/* ---------- tryb grania: litery i przewijanie ---------- */
+.scena-pasek{position:sticky;top:calc(56px + env(safe-area-inset-top,0px));z-index:14;display:flex;flex-wrap:wrap;gap:6px 14px;
+  margin:14px 0 0;padding:8px 0;background:var(--bg)}
+.scena-grupa{display:flex;align-items:center;gap:4px}
+.scena-grupa .btn{min-width:40px;justify-content:center}
+.scena-tempo{min-width:1.6em;text-align:center;font-family:var(--font-mono);color:var(--muted)}
+.btn:disabled{opacity:.45;cursor:default}
+
+/* ---------- lista piosenek ---------- */
+.song-szukaj{margin-bottom:10px}
+.song-pasek{margin-bottom:10px}
+.bpm-pole{display:flex;gap:8px}
+.bpm-pole .btn{flex:0 0 auto;min-width:104px;justify-content:center}
+@media (min-width:761px){ .song-wroc{display:none} }
+@media (max-width:760px){
+  .songs-layout.jedna > .song-lista{display:none}
+  .songs-layout:not(.jedna) > .song-main{display:none}
+}
+
+/* ---------- komunikat na dole ekranu ---------- */
+.komunikat{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:40;display:flex;align-items:center;gap:12px;
+  width:max-content;max-width:min(92vw,460px);padding:10px 12px 10px 16px;border-radius:var(--radius-md);
+  background:var(--surface);color:var(--text);border:1px solid var(--line-strong);box-shadow:var(--shadow-pop);
+  opacity:0;visibility:hidden;transform:translate(-50%,12px);
+  transition:opacity .2s var(--ease-out),transform .2s var(--ease-out),visibility 0s .2s}
+.komunikat.widac{opacity:1;visibility:visible;transform:translate(-50%,0);transition-delay:0s}
+@media (max-width:720px){ .komunikat{bottom:calc(84px + env(safe-area-inset-bottom,0px))} }
+
+/* ---------- klawiatura i czytnik ekranu ---------- */
+main:focus{outline:none}      /* fokus trafia tu tylko po zmianie zakładki, ramka wokół strony nic nie mówi */
+.pomin{position:absolute;left:12px;top:-60px;z-index:50;padding:10px 16px;border-radius:var(--radius-md);background:var(--accent);color:var(--on-accent);font-weight:600}
+.pomin:focus{top:12px}
+.plik{position:relative}
+.plik input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}   /* niewidoczne, ale da się tam wejść tabulatorem */
+.plik:focus-within{outline:2px solid var(--tonic);outline-offset:2px}
+button.kl-palec{font:inherit;color:inherit;background:none;cursor:pointer}
+button.chord-chip{cursor:pointer}
+@media (min-width:721px){ .seqbox .chord-chip .rm{min-width:24px;min-height:24px} }

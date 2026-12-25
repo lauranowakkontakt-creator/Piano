@@ -35,7 +35,7 @@ function vNode(parent, x, y, r, fn, label, sub, onClick, dim){
   sv('circle',{r:r*2.1,fill:`url(#rg-${fn})`,opacity:dim?.25:1},g);
   sv('circle',{class:'core',r,fill:'#0b0b14',stroke:FN_COLOR[fn],'stroke-width':2.2,filter:'url(#glow2)',opacity:dim?.45:1},g);
   const t = sv('text',{'text-anchor':'middle',y:sub?3:6,'font-family':'Fraunces,serif','font-weight':600,'font-size':r*.62,fill:FN_COLOR[fn],opacity:dim?.5:1},g);
-  t.textContent=label;
+  t.textContent=label+(sub?' ':'');
   if(sub){ const s=sv('text',{'text-anchor':'middle',y:r*.62,'font-family':'JetBrains Mono,monospace','font-size':r*.32,fill:'#8f8fa3',opacity:dim?.5:1},g); s.textContent=sub; }
   const fire=()=>{ onClick&&onClick(g); };
   g.addEventListener('click',fire);
@@ -65,7 +65,7 @@ const TREE_EDGES = [
 function drawTree(hold, key, info, pathEl){
   hold.innerHTML='';
   const W=920, H=500;
-  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Drzewo ruchów akordów'},hold);
+  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'group','aria-label':'Drzewo ruchów akordów'},hold);
   glowDefs(svg); stars(svg,W,H);
   const chords = chordsFor(key);
   const ch = i => chords[i===7?0:i];
@@ -128,7 +128,7 @@ function drawTree(hold, key, info, pathEl){
 function drawCircle(hold, key, onKey, info){
   hold.innerHTML='';
   const W=720, H=720, cx=W/2, cy=H/2;
-  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Koło kwintowe'},hold);
+  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'group','aria-label':'Koło kwintowe'},hold);
   glowDefs(svg); stars(svg,W,H,90);
   const R1=290, R2=195, R3=108;
   [R1,R2].forEach(r=>sv('circle',{cx,cy,r,fill:'none',stroke:'#2a2a38','stroke-width':1},svg));

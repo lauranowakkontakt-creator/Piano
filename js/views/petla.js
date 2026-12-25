@@ -2,11 +2,13 @@
    rysuje ją jak koło (kolor = rodzaj akordu), pokazuje, jak trzymać ręce
    (płynne przewroty, wspólne dźwięki zostają) i gra w kółko z metronomem. */
 
+const ileAkordow = n => n+' '+odmiana(n,'akord','akordy','akordów');
+
 function drawLoopRing(hold, chords, texts, key, onPick){
   hold.innerHTML='';
   const W=640, H=640, cx=W/2, cy=H/2;
   const n = chords.length;
-  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':'Twoja pętla akordów'},hold);
+  const svg = sv('svg',{viewBox:`0 0 ${W} ${H}`,role:'group','aria-label':'Twoja pętla akordów'},hold);
   glowDefs(svg); stars(svg,W,H,80);
   if(!n){
     const t=sv('text',{x:cx,y:cy,'text-anchor':'middle',fill:'#8f8fa3','font-family':'Inter,sans-serif','font-size':16},svg);
@@ -60,7 +62,7 @@ function drawLoopRing(hold, chords, texts, key, onPick){
   const ct = sv('text',{x:cx,y:cy-6,'text-anchor':'middle','font-family':'Fraunces,serif','font-weight':900,'font-size':36,fill:'#e9e9f0'},svg);
   ct.textContent = keyNameLabel(key);
   const cs = sv('text',{x:cx,y:cy+22,'text-anchor':'middle','font-family':'Inter,sans-serif','font-size':15,fill:'#8f8fa3'},svg);
-  cs.textContent = `↻ pętla · ${n} ${n===1?'akord':n<5?'akordy':'akordów'}`;
+  cs.textContent = `↻ pętla · ${ileAkordow(n)}`;
   return {nodes, arrows, center:cs};
 }
 
@@ -70,12 +72,12 @@ const ViewPetla = {
     let seq = prefs.get('petla.seq', ['C','G','Am','F']);
     if(!Array.isArray(seq)) seq=[];
     seq = seq.filter(t=>typeof t==='string' && parseChord(t));
-    let bpm = prefs.get('petla.bpm', 80);
-    let beats = prefs.get('petla.beats', 4);
-    let countIn = prefs.get('petla.countIn', true);
+    let bpm = prefs.liczba('petla.bpm', 40, 160, 80);
+    let beats = prefs.jedno('petla.beats', [1,2,3,4,6,8], 4);
+    let countIn = prefs.get('petla.countIn', true) !== false;
     let style = prefs.get('petla.style', 'blok');
     if(!PLAY_STYLE_BY_ID[style]) style = 'blok';
-    let presetCat = prefs.get('petla.cat', 'wszystko');
+    let presetCat = prefs.jedno('petla.cat', LOOP_CATS.map(c=>c.id), 'wszystko');
     let sel = 0;
     const save = ()=>{ prefs.set('petla.seq',seq); prefs.set('petla.bpm',bpm); prefs.set('petla.beats',beats);
       prefs.set('petla.countIn',countIn); prefs.set('petla.style',style); prefs.set('petla.cat',presetCat); };
@@ -100,7 +102,7 @@ const ViewPetla = {
     const playB = h('button',{class:'btn primary big'},'▶ Graj w kółko');
     const bpmIn = h('input',{id:'petla-bpm',type:'range',min:40,max:160,step:1,value:bpm,'aria-label':'Tempo'});
     const bpmOut = h('b',{class:'mono'},String(bpm));
-    const beatsSel = h('select',{id:'petla-beats',style:'width:auto'}, ...[1,2,3,4,6,8].map(v=>h('option',{value:v,selected:v===beats},v+' '+(v===1?'uderzenie':v<5?'uderzenia':'uderzeń'))));
+    const beatsSel = h('select',{id:'petla-beats','aria-label':'Akord trwa',style:'width:auto'}, ...[1,2,3,4,6,8].map(v=>h('option',{value:v,selected:v===beats},v+' '+odmiana(v,'uderzenie','uderzenia','uderzeń'))));
     const countB = h('button',{type:'button',class:'btn small ghost','aria-pressed':String(countIn),title:'Jeden takt odliczania przed startem'},'⏱ odliczanie');
 
     root.append(
@@ -125,7 +127,7 @@ const ViewPetla = {
             h('button',{class:'btn small ghost',title:'Wszystko pół tonu niżej',onclick:()=>transpose(-1)},'♭ −½'),
             h('button',{class:'btn small ghost',title:'Wszystko pół tonu wyżej',onclick:()=>transpose(1)},'♯ +½'),
             h('button',{class:'btn small ghost',onclick:()=>{ seq.pop(); sel=Math.min(sel,seq.length-1); changed(); }},'⌫ cofnij'),
-            h('button',{class:'btn small ghost danger',onclick:()=>{ seq=[]; sel=0; changed(); }},'wyczyść'))),
+            h('button',{class:'btn small ghost danger',onclick:()=>podmien([], 'Pętla wyczyszczona.')},'wyczyść'))),
         chipsBox,
         h('div',{class:'row',style:'margin-top:10px'}, input, h('button',{class:'btn',onclick:addFromInput},'+ dodaj')),
         status),
@@ -169,7 +171,17 @@ const ViewPetla = {
       if(seq.length<3) return;
       seq = orderLoop(seq).order; sel=0; changed();
     }
-    function transpose(k){ seq = seq.map(t=>transposeChord(t,k)); changed(); }
+    // pisownia idzie z tonacji docelowej: E w górę to F z B♭, a nie z A♯
+    function transpose(k){ const cel = transposeKey(key, k); seq = seq.map(t=>transposeChord(t, k, cel)); changed(); }
+    /* Wczytanie gotowej pętli i „wyczyść" kasują to, co było ułożone — stąd „Cofnij". */
+    function podmien(nowa, tekst){
+      const stara = seq;
+      seq = nowa; sel = 0; changed();
+      if(!stara.length) return;
+      komunikat(tekst, {nazwa:'Cofnij', fn:()=>{
+        if(root.isConnected){ seq = stara; sel = 0; changed(); } else prefs.set('petla.seq', stara);
+      }});
+    }
     function changed(){ stopSeq(); save(); draw(); }
 
     function start(){
@@ -181,7 +193,7 @@ const ViewPetla = {
         onStart:(idx,cycle)=>{ showChord(idx); if(view.nodes[idx]) pulse(view.nodes[idx]); lightArrow(idx);
           if(view.center) view.center.textContent = `↻ runda ${cycle+1}`; }})), step,
         ()=>{ playB.textContent='▶ Graj w kółko'; playB.classList.remove('on'); lightArrow(-1); drawBeats(-1,-1);
-          if(view.center) view.center.textContent = `↻ pętla · ${seq.length} ${seq.length===1?'akord':seq.length<5?'akordy':'akordów'}`; showChord(sel); },
+          if(view.center) view.center.textContent = `↻ pętla · ${ileAkordow(seq.length)}`; showChord(sel); },
         {loop:true, beats, click:clickPref(), countIn: countIn ? beats : 0,
          onBeat:(idx,b)=>drawBeats(idx,b),
          onCount:(left)=>{ nowEl.innerHTML=`<span class="muted">start za</span> <b class="count">${left}</b>`; drawBeats(-1,-1); }});
@@ -228,14 +240,16 @@ const ViewPetla = {
       if(!seq.length) chipsBox.append(h('span',{class:'hint'},'Pusto. Kliknij akordy w bazie niżej albo wczytaj gotową pętlę.'));
       seq.forEach((txt,i)=>{
         const c=chords[i], t=chordType(c);
-        const chip = h('span',{class:'chord-chip ty-'+t+(i===sel?' sel':''),tabindex:'0',role:'button','aria-label':chordLabel(txt)+', zaznacz'},
-          chordLabel(txt),
+        const chip = h('span',{class:'chord-chip ty-'+t+(i===sel?' sel':'')},
+          h('button',{type:'button',class:'nazwa','aria-pressed':String(i===sel),title:'zaznacz i posłuchaj'}, chordLabel(txt)),
           i===sel && seq.length>1 ? h('button',{type:'button',class:'rm',title:'przesuń w lewo','aria-label':'przesuń w lewo',onclick:e=>{ e.stopPropagation(); move(i,-1); }},'‹') : null,
           i===sel && seq.length>1 ? h('button',{type:'button',class:'rm',title:'przesuń w prawo','aria-label':'przesuń w prawo',onclick:e=>{ e.stopPropagation(); move(i,1); }},'›') : null,
           h('button',{type:'button',class:'rm',title:'usuń','aria-label':'usuń '+txt,onclick:e=>{ e.stopPropagation(); seq.splice(i,1); if(sel>=i) sel=Math.max(0,sel-1); changed(); }},'×'));
-        const pick=()=>{ sel=i; strike(c.pcs,1.1,0,c.bassPc,voices[i]); ring(chip,'lit'); draw(); };
-        chip.addEventListener('click',pick);
-        chip.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); pick(); } });
+        chip.addEventListener('click',()=>{
+          sel=i; strike(c.pcs,1.1,0,c.bassPc,voices[i]); draw();
+          const nowy = chipsBox.querySelectorAll('.nazwa')[i];
+          ring(nowy.parentNode,'lit'); nowy.focus({preventScroll:true});      // draw() rysuje akordy od nowa
+        });
         chipsBox.append(chip);
       });
       // podsumowanie
@@ -243,7 +257,7 @@ const ViewPetla = {
         const rels = chords.map((c,i)=>relation(c, chords[(i+1)%chords.length]));
         const doms = rels.filter(r=>r.kind==='dom').length, jumps = rels.filter(r=>r.kind==='jump').length;
         const outs = chords.filter(c=>functionIn(c,key).fn==='o').length;
-        status.innerHTML = `Tonacja: <b class="t-c">${esc(keyNameLabel(key))}</b> · ${seq.length} ${seq.length===1?'akord':seq.length<5?'akordy':'akordów'} · jedna runda = ${Math.round(seq.length*beats*60/bpm*10)/10} s`+
+        status.innerHTML = `Tonacja: <b class="t-c">${esc(keyNameLabel(key))}</b> · ${ileAkordow(seq.length)} · jedna runda = ${Math.round(seq.length*beats*60/bpm*10)/10} s`+
           (doms ? ` · <span class="d-c">${doms}× rozwiązanie dominanty</span>` : '')+
           (jumps ? ` · ${jumps}× skok bez wspólnych dźwięków (tu ręka musi się przesunąć)` : '')+
           (outs ? ` · ${outs} spoza ${esc(keyNameLabel(key))} (kolor z zewnątrz — to OK)` : '');
@@ -328,7 +342,7 @@ const ViewPetla = {
       styleInfo.append(h('b',null,st.reka), ' ', st.opis,
         st.lubiBeats && st.lubiBeats!==beats
           ? h('button',{class:'btn small',style:'margin-left:8px',onclick:()=>{ beats=st.lubiBeats; beatsSel.value=String(beats); save(); drawBeats(-1,-1); draw(); if(isPlaying()) start(); }},
-              `ustaw ${st.lubiBeats} uderzenia na akord`)
+              `ustaw ${st.lubiBeats} ${odmiana(st.lubiBeats,'uderzenie','uderzenia','uderzeń')} na akord`)
           : '');  // append(null) wypisałby „null"
     }
     function drawPresets(){
@@ -337,23 +351,21 @@ const ViewPetla = {
       LOOP_CATS.forEach(c=>{
         const ile = c.id==='wszystko' ? LOOP_PRESETS.length : LOOP_PRESETS.filter(p=>p.cat===c.id).length;
         if(!ile) return;
-        const b = h('button',{type:'button',class:'btn small'+(c.id===presetCat?' primary':' ghost')}, c.name, h('small',{style:'opacity:.6;margin-left:5px'},String(ile)));
+        const b = h('button',{type:'button',class:'btn small'+(c.id===presetCat?' primary':' ghost')}, c.name, h('small',{style:'opacity:.85;margin-left:5px'},String(ile)));
         b.onclick=()=>{ presetCat=c.id; save(); drawPresets(); };
         catBox.append(b);
       });
       LOOP_PRESETS.filter(p=>presetCat==='wszystko' || p.cat===presetCat).forEach(p=>{
         const row = h('div',{class:'seq',style:'margin:6px 0 0'}, ...p.chords.map(n=>{ const t=chordType(parseChord(n)); return h('b',{class:'ty-'+t},chordLabel(n)); }));
         const b=h('button',{type:'button',class:'preset card'}, h('div',{class:'pname'},p.name), h('div',{class:'hint'},p.desc), row);
-        b.onclick=()=>{ seq=p.chords.slice(); sel=0; changed(); window.scrollTo({top:0,behavior:'smooth'}); };
+        b.onclick=()=>{ podmien(p.chords.slice(), 'Wczytano: '+p.name+'.'); window.scrollTo({top:0,behavior:'smooth'}); };
         presetBox.append(b);
       });
     }
 
-    const onSpace = e=>{
-      if(!root.isConnected){ document.removeEventListener('keydown',onSpace); return; }
-      if(e.key===' ' && !e.target.matches('input,textarea,select,button,[role=button],tr')){ e.preventDefault(); playB.click(); }
-    };
-    document.addEventListener('keydown',onSpace);
+    sluchajDoWyjscia('keydown', e=>{
+      if(e.key===' ' && !skrotSystemowy(e) && !e.target.matches('input,textarea,select,button,[role=button],tr')){ e.preventDefault(); playB.click(); }
+    });
 
     drawDb(); drawStyles(); drawPresets(); draw();
   }

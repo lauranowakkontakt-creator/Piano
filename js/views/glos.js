@@ -56,11 +56,17 @@ const ALL_VOCAL = VOCAL_GROUPS.flatMap(g=>g.items.map(it=>({...it, group:g.title
 
 /* ---------- odtwarzacz drabinki (wzór coraz wyżej, potem w dół) ---------- */
 const Ladder = {
-  timers:[], running:false,
-  stop(){ this.timers.forEach(clearTimeout); this.timers=[]; this.running=false; if(this.onStop) this.onStop(); this.onStop=null; },
-  /* opts: {pat, start, steps, down, bpm, staccato, onStep(i,total,root)} */
+  timers:[], glosy:[], running:false,
+  stop(){
+    this.timers.forEach(clearTimeout); this.timers=[];
+    this.glosy.forEach(g=>g.cisza()); this.glosy=[];
+    this.running=false;
+    const fn=this.onStop; this.onStop=null; if(fn) fn();
+  },
+  /* opts: {pat, start, steps, down, bpm, staccato, onStep(i,total,root), onStop()} */
   run(opts){
     this.stop(); audio();
+    this.onStop = opts.onStop || null;     // dopiero teraz: stop() powyżej kończy poprzednie ćwiczenie
     const pat = PAT[opts.pat];
     const step = 60/(opts.bpm||100);
     const noteDur = opts.staccato ? step*0.35 : (pat.legato ? step*1.9 : step*0.95);
@@ -74,8 +80,9 @@ const Ladder = {
       this.timers.push(setTimeout(()=>{
         if(!this.running) return;
         if(opts.onStep) opts.onStep(i, seq.length, root);
-        strike([root%12,(root+4)%12,(root+7)%12], 0.9, 0);                // akord na wejście
-        pat.iv.forEach((iv,k)=> tone(root+iv, noteDur, 0.75 + k*noteStep, 1.25));
+        this.glosy = [
+          ...strike([root%12,(root+4)%12,(root+7)%12], 0.9, 0),            // akord na wejście
+          ...pat.iv.map((iv,k)=>tone(root+iv, noteDur, 0.75 + k*noteStep, 1.25))];
       }, t*1000));
       t += 0.75 + pat.iv.length*noteStep + 0.6;   // + pauza na oddech
     });
@@ -92,10 +99,11 @@ function exerciseCard(it, getVoice){
   btn.onclick=()=>{
     if(Ladder.running && btn.dataset.on){ Ladder.stop(); return; }
     const v = getVoice();
-    btn.dataset.on='1'; btn.textContent='■ stop';
-    Ladder.onStop=()=>{ delete btn.dataset.on; btn.textContent='▶ ćwicz ze mną'; status.textContent=''; };
-    Ladder.run({pat:it.pat, start:v.start, steps:v.steps, down:true, bpm:v.bpm, staccato:it.staccato,
+    Ladder.run({pat:it.pat,
+      onStop:()=>{ delete btn.dataset.on; btn.textContent='▶ ćwicz ze mną'; status.textContent=''; },
+      start:v.start, steps:v.steps, down:true, bpm:v.bpm, staccato:it.staccato,
       onStep:(i,n,root)=>{ status.innerHTML = `krok ${i+1}/${n} · start od <b>${midiName(root)}</b> · śpiewaj: <b>${esc(it.syl)}</b>`; }});
+    btn.dataset.on='1'; btn.textContent='■ stop';
   };
   one.onclick=()=>{ const v=getVoice(); Ladder.run({pat:it.pat,start:v.start,steps:1,bpm:v.bpm,staccato:it.staccato}); };
   return h('div',{class:'card'},
@@ -106,33 +114,40 @@ function exerciseCard(it, getVoice){
 }
 
 /* ---------- nagrywanie się ---------- */
+const rozszerzenieNagrania = mime => /mp4|aac/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : 'webm';   // iPhone nagrywa mp4
 function recorderWidget(){
   const box = h('div',{class:'card'});
   const takes = h('div',{style:'display:flex;flex-direction:column;gap:8px;margin-top:10px'});
   const st = h('span',{class:'hint'});
-  const label = h('input',{placeholder:'podpis nagrania, np. „refren — radość"',style:'max-width:360px'});
+  const label = h('input',{'aria-label':'Podpis nagrania',placeholder:'podpis nagrania, np. „refren — radość"',style:'max-width:360px'});
   const rec = h('button',{class:'btn primary'},'● Nagraj');
   let mr=null, chunks=[], stream=null, t0=0, tick=null;
+  const adresy=[];
+  const wylaczMikrofon = ()=>{ clearInterval(tick); if(stream) stream.getTracks().forEach(t=>t.stop()); stream=null; trybDzwieku('playback'); };
+  naWyjscie(()=>{ if(mr) mr.onstop=null; wylaczMikrofon(); adresy.forEach(u=>URL.revokeObjectURL(u)); });
   rec.onclick=async()=>{
     if(mr && mr.state==='recording'){ mr.stop(); return; }
+    if(typeof MediaRecorder==='undefined'){ st.textContent='Ta przeglądarka nie umie nagrywać. Spróbuj w Chrome, Edge albo nowszym Safari.'; return; }
+    trybDzwieku('play-and-record');
     try{
       stream = await navigator.mediaDevices.getUserMedia({audio:true});
-    }catch(e){ st.textContent='Brak dostępu do mikrofonu. Zezwól przeglądarce na mikrofon (ikonka przy adresie) albo otwórz appkę z pliku index.html.'; return; }
+    }catch(e){ trybDzwieku('playback'); st.textContent='Brak dostępu do mikrofonu. Zezwól przeglądarce na mikrofon (ikonka przy adresie) albo otwórz appkę z pliku index.html.'; return; }
+    if(!box.isConnected){ wylaczMikrofon(); return; }     // zgoda przyszła, gdy zakładka była już zmieniona
     chunks=[]; mr = new MediaRecorder(stream);
     mr.ondataavailable=e=>chunks.push(e.data);
     mr.onstop=()=>{
-      clearInterval(tick); stream.getTracks().forEach(t=>t.stop());
-      const blob=new Blob(chunks,{type:mr.mimeType||'audio/webm'}); const url=URL.createObjectURL(blob);
+      wylaczMikrofon();
+      const blob=new Blob(chunks,{type:mr.mimeType||'audio/webm'}); const url=URL.createObjectURL(blob); adresy.push(url);
       const name = label.value.trim() || ('nagranie '+(takes.children.length+1));
       takes.prepend(h('div',{class:'row',style:'gap:10px'}, h('b',{style:'min-width:140px;font-size:.9rem'},name), h('audio',{controls:true,src:url,style:'flex:1;min-width:200px;margin:0'}),
-        h('a',{class:'btn small ghost',href:url,download:name.replace(/[^\wąćęłńóśźż -]/gi,'_')+'.webm'},'⤓ pobierz')));
+        h('a',{class:'btn small ghost',href:url,download:name.replace(/[^\wąćęłńóśźż -]/gi,'_')+'.'+rozszerzenieNagrania(blob.type)},'⤓ pobierz')));
       rec.textContent='● Nagraj'; st.textContent='Posłuchaj i porównaj z poprzednim nagraniem.'; label.value='';
     };
     mr.start(); t0=Date.now(); rec.textContent='■ Stop';
     tick=setInterval(()=>{ st.textContent='nagrywam… '+Math.round((Date.now()-t0)/1000)+' s'; },300);
   };
   box.append(h('h3',{style:'margin-top:0'},'🎙 Nagraj się i porównaj'),
-    h('p',{class:'muted',style:'margin:0 0 10px;font-size:.92rem'},'Nagraj tę samą frazę z dwiema różnymi emocjami i posłuchaj ich po kolei. Ucho słyszy siebie inaczej z zewnątrz — nagranie to najlepszy nauczyciel. Nagrania znikają po zamknięciu strony (chyba że je pobierzesz).'),
+    h('p',{class:'muted',style:'margin:0 0 10px;font-size:.92rem'},'Nagraj tę samą frazę z dwiema różnymi emocjami i posłuchaj ich po kolei. Ucho słyszy siebie inaczej z zewnątrz — nagranie to najlepszy nauczyciel. Nagrania znikają po wyjściu z tej zakładki (chyba że je pobierzesz).'),
     h('div',{class:'row'}, label, rec, st), takes);
   return box;
 }
@@ -143,8 +158,9 @@ function messaWidget(getVoice){
   const lbl = h('div',{class:'hint',style:'margin-top:6px'},'Kliknij start. Pasek pokazuje głośność: rośnie przez 4 liczenia, maleje przez 4.');
   const btn = h('button',{class:'btn primary'},'▶ start');
   let raf=null;
+  naWyjscie(()=>cancelAnimationFrame(raf));
   btn.onclick=()=>{
-    audio();
+    audio(); uciszWszystko();
     const v=getVoice(); const note=v.start+4; const bpm=60; const total=8*60/bpm;
     tone(note, 1.2, 0, 1.2);
     for(let i=0;i<8;i++) playClick(i*60/bpm + 1.2, i===0||i===4);
@@ -184,22 +200,23 @@ const GLOS_PAGES = [
 const ViewGlos = {
   title:'Głos',
   render(root, sub){
-    const page = GLOS_PAGES.find(p=>p.id===sub) ? sub : prefs.get('glos.last','rozgrzewka');
+    const strony = GLOS_PAGES.map(p=>p.id);
+    const page = strony.includes(sub) ? sub : prefs.jedno('glos.last', strony, 'rozgrzewka');
     prefs.set('glos.last',page);
-    let voice = prefs.get('glos.voice','sopran');
-    let bpm = prefs.get('glos.bpm',100);
-    let steps = prefs.get('glos.steps',5);
+    let voice = prefs.jedno('glos.voice', Object.keys(VOICES), 'sopran');
+    let bpm = prefs.jedno('glos.bpm', [80,100,120], 100);
+    let steps = prefs.jedno('glos.steps', [3,5,7], 5);
     const getVoice=()=>({start:VOICES[voice].start, bpm, steps});
 
     const nav = h('nav',{class:'lesson-nav','aria-label':'Głos'});
     GLOS_PAGES.forEach((p,i)=>{ const b=h('button',{'aria-current':String(p.id===page)},h('span',{class:'n'},String(i+1)),p.title); b.onclick=()=>location.hash='#glos/'+p.id; nav.append(b); });
     const main = h('article',{class:'lesson'});
 
-    const vsel = h('select',{style:'width:auto'}, ...Object.entries(VOICES).map(([k,v])=>h('option',{value:k,selected:k===voice},v.label)));
+    const vsel = h('select',{'aria-label':'Rodzaj głosu',style:'width:auto'}, ...Object.entries(VOICES).map(([k,v])=>h('option',{value:k,selected:k===voice},v.label)));
     vsel.onchange=()=>{ voice=vsel.value; prefs.set('glos.voice',voice); upd(); };
-    const tsel = h('select',{style:'width:auto'}, ...[[80,'wolno'],[100,'średnio'],[120,'szybciej']].map(([v,l])=>h('option',{value:v,selected:v==bpm},l)));
+    const tsel = h('select',{'aria-label':'Tempo ćwiczeń',style:'width:auto'}, ...[[80,'wolno'],[100,'średnio'],[120,'szybciej']].map(([v,l])=>h('option',{value:v,selected:v==bpm},l)));
     tsel.onchange=()=>{ bpm=+tsel.value; prefs.set('glos.bpm',bpm); };
-    const ssel = h('select',{style:'width:auto'}, ...[3,5,7].map(n=>h('option',{value:n,selected:n==steps},n+' kroków w górę')));
+    const ssel = h('select',{'aria-label':'Ile kroków w górę',style:'width:auto'}, ...[3,5,7].map(n=>h('option',{value:n,selected:n==steps},n+' '+odmiana(n,'krok','kroki','kroków')+' w górę')));
     ssel.onchange=()=>{ steps=+ssel.value; prefs.set('glos.steps',steps); upd(); };
     const range = h('span',{class:'hint'});
     const upd=()=>{ const s=VOICES[voice].start; range.innerHTML=`zakres: od <b>${midiName(s)}</b> do ok. <b>${midiName(s+(steps-1)+12)}</b>`; };
@@ -230,7 +247,7 @@ function renderRozgrzewka(main, getVoice){
   const prog = h('div',{class:'seq',style:'margin:0 0 14px'});
   function draw(){
     prog.innerHTML='';
-    items.forEach((it,i)=>{ const b=h('b',{class:i<idx?'s':i===idx?'t':'',style:'cursor:pointer'},it.name); b.onclick=()=>{ Ladder.stop(); idx=i; draw(); }; prog.append(b); });
+    items.forEach((it,i)=>{ const b=h('button',{type:'button',class:'chord-chip '+(i<idx?'s':i===idx?'t':''),'aria-current':String(i===idx)},it.name); b.onclick=()=>{ Ladder.stop(); idx=i; draw(); }; prog.append(b); });
     cur.innerHTML='';
     const it = items[idx];
     cur.append(h('p',{class:'hint',style:'margin:0 0 6px'},`ćwiczenie ${idx+1} z ${items.length} · ${it.group}`), exerciseCard(it,getVoice),
@@ -299,8 +316,9 @@ function renderEmocje(main, getVoice){
     const v=getVoice(); const r=v.start%12;
     const names = PC_NAME_SHARP;
     const ch = [0,5,7,0].map((iv,i)=>{ const q = parseChord(names[(r+iv)%12]); return {pcs:q.pcs}; });
+    uciszWszystko();                       // poprzedni długi dźwięk, jeśli jeszcze trwa
     playChordSeq(ch, 2.4);
-    setTimeout(()=>padTone(v.start+12, 9.4, 0, .9), 0);
+    padTone(v.start+12, 9.4, 0, .9);
   });
 }
 
@@ -309,10 +327,11 @@ function renderGlosPiosenki(main){
     h('p',null,'Każda piosenka ma swoją „mapę emocji": gdzie ciszej, gdzie budujesz, gdzie kulminacja. Plan jest w notatkach piosenki — obok akordów, żebyś widziała harmonię i emocję razem.'));
   SEED_SONGS.forEach(s=>{
     const plan = (s.notes.split('EMOCJE W GŁOSIE (plan):')[1]||'').split('\n\nTekst:')[0].trim();
+    if(!plan) return;
     main.append(h('div',{class:'card',style:'margin-top:12px'},
       h('div',{class:'row',style:'justify-content:space-between'}, h('b',{style:'font-family:Fraunces,serif;font-size:1.2rem'},s.title), h('span',{class:'hint'},keyNameLabel(s.key)+' · '+s.bpm+' BPM')),
       h('div',{style:'white-space:pre-wrap;margin-top:8px;color:var(--text);font-size:.92rem'},plan),
       h('div',{class:'row',style:'margin-top:10px'}, h('a',{class:'btn small primary',href:'#piosenki/'+s.id},'Otwórz piosenkę →'))));
   });
-  main.append(h('div',{class:'box try'}, h('p',null,'Dodałaś swoją piosenkę? Dopisz w jej notatkach własną mapę emocji: dla każdej części (zwrotka, refren, bridge) jedna emocja i jedno pokrętło, które zmieniasz.')));
+  main.append(h('div',{class:'box try'}, h('p',null,'Dodałaś swoją piosenkę? Dopisz mapę emocji w nagłówkach jej części, np. [Refren — radość, głośniej]: jedna emocja i jedno pokrętło, które zmieniasz. Zobaczysz ją też w trybie grania.')));
 }

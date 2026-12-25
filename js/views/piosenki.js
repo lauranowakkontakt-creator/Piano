@@ -1138,7 +1138,7 @@ function seedPrzywroc(s){
 
 /* Piosenki startowe — dodaj raz (nie wracają, jeśli je usuniesz). Dopisuje je też do tablicy songs. */
 async function seedSongs(songs){
-  const done = prefs.get('songs.seedIds',[]);
+  const done = prefs.lista('songs.seedIds');
   for(const seed of SEED_SONGS){
     if(done.includes(seed.id)) continue;
     if(!songs.find(x=>x.id===seed.id)){ const s={...seed}; await DB.putSong(s); songs.unshift(s); }
@@ -1146,7 +1146,7 @@ async function seedSongs(songs){
   }
   prefs.set('songs.seedIds',done);
   // piosenka startowa dodana wcześniej bez tekstu — dopisz tekst raz (reszty nie ruszamy)
-  const withLyrics = prefs.get('songs.seedLyrics',[]);
+  const withLyrics = prefs.lista('songs.seedLyrics');
   for(const seed of SEED_SONGS){
     if(!seed.lyrics || withLyrics.includes(seed.id)) continue;
     const s = songs.find(x=>x.id===seed.id);
@@ -1155,7 +1155,7 @@ async function seedSongs(songs){
   }
   prefs.set('songs.seedLyrics',withLyrics);
   // poprawki piosenek startowych, które są już zapisane — każda raz
-  const fixes = prefs.get('songs.seedFixes',[]);
+  const fixes = prefs.lista('songs.seedFixes');
   for(const f of SEED_FIXES){
     if(fixes.includes(f.id)) continue;
     const s = songs.find(x=>x.id===f.song);
@@ -1164,7 +1164,7 @@ async function seedSongs(songs){
   }
   prefs.set('songs.seedFixes',fixes);
   // dawne piosenki startowe — usuń raz
-  const usuniete = prefs.get('songs.seedRemoved',[]);
+  const usuniete = prefs.lista('songs.seedRemoved');
   for(const id of SEED_REMOVED){
     if(usuniete.includes(id)) continue;
     if(songs.some(x=>x.id===id)){ await DB.delSong(id); songs.splice(songs.findIndex(x=>x.id===id),1); }
@@ -1174,44 +1174,81 @@ async function seedSongs(songs){
   return songs;
 }
 
+/* Szukanie piosenki: po tytule, wykonawcy i słowach, bez względu na wielkość liter i ogonki
+   („swiety" znajdzie „Święty"). Akordy w nawiasach nie rozcinają słów. */
+function bezOgonkow(t){
+  return String(t||'').toLowerCase().replace(/ł/g,'l').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+}
+function pasujePiosenka(song, szukane){
+  const slowa = bezOgonkow(szukane).split(/\s+/).filter(Boolean);
+  const gdzie = bezOgonkow([song.title, song.artist, String(song.lyrics||'').replace(/\[[^\]]*\]/g,'')].join(' '));
+  return slowa.every(s=>gdzie.includes(s));
+}
+/* Id piosenki z adresu (#piosenki/<id>) — w adresie bywa zakodowane. */
+function idZAdresu(t){ try{ return decodeURIComponent(t||''); }catch(e){ return t; } }
+const adresPiosenki = s => '#piosenki/'+encodeURIComponent(s.id);
+
 const ViewPiosenki = {
   title:'Piosenki',
   async render(root, sub){
+    const [idTxt, tryb] = String(sub||'').split('/');
+    const zAdresu = idZAdresu(idTxt);
+    let songs;
+    try{ songs = await seedSongs(await DB.allSongs()); }
+    catch(e){
+      root.append(h('div',{class:'card'},h('p',null,'Ta przeglądarka nie pozwala zapisywać danych (IndexedDB). Otwórz appkę w Chrome, Edge albo Firefox. Jeśli otwierasz plik bezpośrednio z dysku w Safari — uruchom ją przez start (patrz README).')));
+      return;
+    }
+    if(!root.isConnected) return;       // w międzyczasie ktoś otworzył inną zakładkę
+    const otwarta = songs.find(s=>s.id===zAdresu);
+    if(otwarta && tryb==='graj') return grajPiosenke(root, otwarta);
+
     root.append(
       h('header',{style:'margin-bottom:22px'},
         h('p',{class:'kicker'},'Twoje utwory'),
         h('h1',null,'Piosenki ', h('em',null,'rozebrane na części')),
         h('p',{class:'lead'},'Tekst z akordami nad słowami. Appka pokaże rolę każdego akordu w tonacji, zagra je i pomoże zgadnąć tonację. Wszystko zapisuje się w tej przeglądarce.')));
 
-    let songs;
-    try{ songs = await DB.allSongs(); }
-    catch(e){
-      root.append(h('div',{class:'card'},h('p',null,'Ta przeglądarka nie pozwala zapisywać danych (IndexedDB). Otwórz appkę w Chrome, Edge albo Firefox. Jeśli otwierasz plik bezpośrednio z dysku w Safari — uruchom ją przez start (patrz README).')));
-      return;
-    }
-    await seedSongs(songs);
-
     const list = h('div',{class:'song-list'});
-    const main = h('div');
-    root.append(h('div',{class:'songs-layout'}, h('div',null,
+    const main = h('div',{class:'song-main'});
+    const szukaj = h('input',{type:'search',placeholder:'Szukaj: tytuł, wykonawca, słowa…','aria-label':'Szukaj piosenki',class:'song-szukaj',oninput:()=>drawList()});
+    // na telefonie widać naraz albo listę, albo piosenkę (klasa „jedna"); na komputerze jedno obok drugiego
+    const uklad = h('div',{class:'songs-layout'+(otwarta?' jedna':'')}, h('div',{class:'song-lista'},
       h('div',{class:'row',style:'margin-bottom:10px'},
         h('button',{class:'btn primary',onclick:newSong},'+ Nowa piosenka'),
         h('a',{class:'btn ghost',href:'#setlista'},'Setlista →')),
-      list,
+      szukaj, list,
       h('div',{class:'row',style:'margin-top:16px'},
-        h('button',{class:'btn small ghost',onclick:exportAll,title:'Zapisz kopię wszystkich piosenek do pliku'},'⤓ Kopia zapasowa'),
-        h('label',{class:'btn small ghost',title:'Wczytaj kopię z pliku'},'⤒ Wczytaj', h('input',{type:'file',accept:'.json,application/json',style:'display:none',onchange:importAll})))
-    ), main));
+        h('button',{class:'btn small ghost',onclick:exportAll,title:'Zapisz piosenki, setlisty i postępy do pliku'},'⤓ Kopia zapasowa'),
+        h('label',{class:'btn small ghost plik',title:'Wczytaj kopię z pliku'},'⤒ Wczytaj', h('input',{type:'file',accept:'.json,application/json','aria-label':'Wczytaj kopię z pliku',onchange:importAll})))
+    ), main);
+    root.append(uklad);
 
-    let currentId = sub && songs.find(s=>s.id===sub) ? sub : (songs[0]&&songs[0].id);
+    let currentId = (otwarta || songs[0] || {}).id;
+    /* Otwiera piosenkę bez przeładowania zakładki. Wpis w historii sprawia, że „wstecz" w telefonie
+       wraca do listy, a nie wychodzi z appki. */
+    function otworz(s, focusTitle){
+      zapiszTeraz();
+      currentId = s.id; uklad.classList.add('jedna');
+      history.pushState(null, '', adresPiosenki(s));
+      drawList(); drawSong(focusTitle);
+      if(main.getBoundingClientRect().top < 0 || getComputedStyle(main.previousSibling).display==='none') window.scrollTo(0,0);
+    }
+    /* Zapis, który się nie udał, nie może przejść po cichu. */
+    const zapisz = s => DB.putSong(s).catch(e=>{
+      console.warn(e);
+      komunikat('Nie udało się zapisać zmian — sprawdź, czy w przeglądarce jest wolne miejsce.');
+    });
 
     function drawList(){
       list.innerHTML='';
       if(!songs.length){ list.append(h('div',{class:'empty'},'Nie masz jeszcze piosenek. Kliknij „+ Nowa piosenka".')); return; }
-      songs.forEach(s=>{
+      const widoczne = songs.filter(s=>pasujePiosenka(s, szukaj.value));
+      if(!widoczne.length) list.append(h('div',{class:'empty'},'Nie ma piosenki, w której jest „'+szukaj.value.trim()+'”.'));
+      widoczne.forEach(s=>{
         const baza = seedOf(s) ? (seedZmieniona(s) ? 'bazowa · zmieniona' : 'bazowa') : '';
         const b=h('button',{class:'item','aria-current':String(s.id===currentId)}, s.title||'(bez tytułu)', h('small',null,[s.artist,keyNameLabel(s.key),baza].filter(Boolean).join(' · ')));
-        b.onclick=()=>{ currentId=s.id; history.replaceState(null,'','#piosenki/'+s.id); drawList(); drawSong(); };
+        b.onclick=()=>otworz(s);
         list.appendChild(b);
       });
       // usunięte piosenki bazowe da się przywrócić jednym kliknięciem
@@ -1223,30 +1260,64 @@ const ViewPiosenki = {
 
     async function newSong(){
       const s={id:uid(), title:'Nowa piosenka', artist:'', key:'C', bpm:90, beats:4, chords:'', lyrics:'', notes:''};
-      await DB.putSong(s); songs.unshift(s); currentId=s.id; drawList(); drawSong(true);
+      await zapisz(s); songs.unshift(s); szukaj.value=''; otworz(s, true); pilnujDanych();
     }
     async function exportAll(){
-      const all = await DB.allSongs();
-      const blob = new Blob([JSON.stringify({app:'harmonia',version:1,exported:new Date().toISOString(),songs:all},null,2)],{type:'application/json'});
+      await zapiszTeraz();
+      const blob = new Blob([JSON.stringify(kopiaZbuduj(await DB.allSongs()),null,2)],{type:'application/json'});
       const a=h('a',{href:URL.createObjectURL(blob),download:'harmonia-piosenki-'+new Date().toISOString().slice(0,10)+'.json'});
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
     }
     async function importAll(e){
-      const f=e.target.files[0]; if(!f) return;
-      try{
-        const data = JSON.parse(await f.text());
-        const arr = Array.isArray(data)?data:data.songs;
-        let n=0;
-        if(!Array.isArray(arr)) throw new Error('brak listy piosenek');
-        for(const raw of arr){ const s=sanitizeSong(raw); if(s){ await DB.putSong(s); n++; } }
-        songs = await DB.allSongs(); drawList(); drawSong();
-        alert(`Wczytano piosenek: ${n}.`);
-      }catch(err){ alert('To nie wygląda na plik kopii z tej appki.'); }
-      e.target.value='';
+      const pole=e.target, f=pole.files[0]; if(!f) return;
+      let kopia=null;
+      try{ kopia = kopiaCzytaj(JSON.parse(await f.text())); }catch(err){ /* to nie jest JSON */ }
+      pole.value='';
+      if(!kopia){ komunikat('To nie wygląda na plik kopii z tej appki.'); return; }
+      await zapiszTeraz();
+      const inne = kopiaKonflikty(kopia.songs, songs);
+      const zastap = inne.length>0 && confirm(
+        `${inne.length} ${odmiana(inne.length,'piosenka z kopii różni się','piosenki z kopii różnią się','piosenek z kopii różni się')} od tego, co masz teraz:\n`+
+        inne.slice(0,5).map(s=>'• '+(s.title||'(bez tytułu)')).join('\n')+(inne.length>5?'\n…':'')+
+        '\n\nOK — weź wersje z kopii.\nAnuluj — zostaw swoje (nowe piosenki i tak się dodadzą).');
+      const nowe = kopia.songs.filter(s=>!songs.some(x=>x.id===s.id));
+      const doZapisu = zastap ? [...nowe, ...inne] : nowe;
+      try{ for(const s of doZapisu) await DB.putSong(s); }
+      catch(err){ komunikat('Nie udało się zapisać wszystkich piosenek z kopii.'); return; }
+      kopiaDolozReszte(kopia, zastap);
+      pilnujDanych();
+      songs = await DB.allSongs(); drawList(); drawSong();
+      komunikat(`Wczytano kopię. ${doZapisu.length ? 'Piosenki: '+doZapisu.length+'.' : 'Wszystkie piosenki już tu były.'}`);
     }
 
     let saveT=null, saveFor=null;   // opóźniony zapis i piosenka, której dotyczy
+    /* Zapisuje od razu to, co czeka — przy zmianie piosenki, zakładki i zamykaniu strony. */
+    function zapiszTeraz(){
+      clearTimeout(saveT);
+      const s = saveFor; saveFor = null;
+      return s ? zapisz(s) : Promise.resolve();
+    }
+    function porzucZapis(){ clearTimeout(saveT); saveFor = null; }
+    naWyjscie(zapiszTeraz);
+    sluchajDoWyjscia('pagehide', zapiszTeraz, window);
+    sluchajDoWyjscia('visibilitychange', ()=>{ if(document.hidden) zapiszTeraz(); });
+    /* Usuwa piosenkę razem z dawnym nagraniem i PDF-em; „Cofnij" przywraca wszystko. */
+    async function usunPiosenke(s){
+      if(!confirm(`Usunąć „${s.title}"?`)) return;
+      if(saveFor===s) porzucZapis();
+      const [audio, pdf] = await Promise.all([DB.getAudio(s.id), DB.getPdf(s.id)]);
+      await DB.delSong(s.id);
+      songs = songs.filter(x=>x.id!==s.id); currentId = songs[0]&&songs[0].id;
+      uklad.classList.remove('jedna'); history.replaceState(null, '', '#piosenki');
+      drawList(); drawSong(); window.scrollTo(0,0);
+      komunikat('Usunięto „'+(s.title||'bez tytułu')+'”.', {nazwa:'Cofnij', fn:async()=>{
+        await zapisz(s);
+        if(audio) await DB.putAudio(s.id, audio.blob, audio.name);
+        if(pdf) await DB.putPdf(s.id, pdf.blob, pdf.name);
+        if(root.isConnected){ songs.unshift(s); drawList(); if(songs.length===1){ currentId=s.id; drawSong(); } }
+      }});
+    }
     function drawSong(focusTitle){
       stopSeq();
       main.innerHTML='';
@@ -1254,9 +1325,9 @@ const ViewPiosenki = {
       if(!s){ main.append(h('div',{class:'empty'},'Wybierz piosenkę z listy albo dodaj nową.')); return; }
       // opóźniony zapis; jeśli czeka zapis innej piosenki — zapisz go od razu, żeby nie przepadł
       const save = ()=>{
-        if(saveFor && saveFor!==s) DB.putSong(saveFor);
+        if(saveFor!==s) zapiszTeraz();
         clearTimeout(saveT); saveFor=s;
-        saveT=setTimeout(()=>{ saveFor=null; DB.putSong(s); drawList(); },400);
+        saveT=setTimeout(()=>{ zapiszTeraz(); drawList(); },400);
         drawBaza();
       };
 
@@ -1278,19 +1349,22 @@ const ViewPiosenki = {
         }
         bazaBox.append(h('span',null,'— Twoje zmiany przepadną.'),
           h('button',{type:'button',class:'baza-link mocny',onclick:async()=>{
-            if(saveFor===s){ clearTimeout(saveT); saveFor=null; }
-            seedPrzywroc(s); await DB.putSong(s); drawList(); drawSong();
+            if(saveFor===s) porzucZapis();
+            seedPrzywroc(s); await zapisz(s); drawList(); drawSong();
           }},'Tak, przywróć'),
           h('button',{type:'button',class:'baza-link',onclick:()=>drawBaza(false)},'anuluj'));
       }
 
       /* --- pola --- */
       const fTitle = h('input',{value:s.title||'',placeholder:'Tytuł','aria-label':'Tytuł',style:'font-family:Fraunces,serif;font-size:1.5rem;font-weight:600;padding:8px 12px'});
-      const fArtist = h('input',{value:s.artist||'',placeholder:'Wykonawca (opcjonalnie)'});
-      const fKey = h('select',null, ...SONG_KEYS.map(k=>h('option',{value:k.v,selected:k.v===s.key},k.l)));
-      const fBpm = h('input',{type:'number',min:40,max:200,value:s.bpm||90});
-      const fBeats = h('select',null, ...[1,2,3,4,8].map(n=>h('option',{value:n,selected:(s.beats||4)==n}, n+' '+(n===1?'uderzenie':n<5?'uderzenia':'uderzeń'))));
-      const fLyrics = h('textarea',{spellcheck:'false',style:'min-height:150px',
+      const fArtist = h('input',{value:s.artist||'','aria-label':'Wykonawca',placeholder:'Wykonawca (opcjonalnie)'});
+      const fKey = h('select',{'aria-label':'Tonacja'}, ...SONG_KEYS.map(k=>h('option',{value:k.v,selected:k.v===s.key},k.l)));
+      const fBpm = h('input',{type:'number',min:BPM_MIN,max:BPM_MAX,value:s.bpm||90,'aria-label':'Tempo (uderzeń na minutę)'});
+      const fStuk = h('button',{type:'button',class:'btn',title:'Stukaj w rytm piosenki, a appka policzy tempo'},'wystukaj');
+      const ileUderzen = [1,2,3,4,6,8];
+      if(!ileUderzen.includes(s.beats||4)) ileUderzen.push(s.beats);      // nietypowa liczba z wczytanej kopii
+      const fBeats = h('select',{'aria-label':'Jeden akord trwa'}, ...ileUderzen.map(n=>h('option',{value:n,selected:(s.beats||4)==n}, n+' '+odmiana(n,'uderzenie','uderzenia','uderzeń'))));
+      const fLyrics = h('textarea',{spellcheck:'false','aria-label':'Tekst piosenki z akordami',style:'min-height:150px',
         placeholder:'[Zwrotka]\n[C]Tu wpisz tekst [G7]piosenki,\na akord stoi [Am]nad sylabą.'}, s.lyrics||'');
 
       fTitle.oninput=()=>{ s.title=fTitle.value; save(); };
@@ -1303,10 +1377,30 @@ const ViewPiosenki = {
         if(n) przeniesAkordy(n);
         save(); drawSheet(); drawLyrics();
       };
-      fBpm.oninput=()=>{ s.bpm=+fBpm.value||90; save(); };
+      // w trakcie pisania bywa „1" albo pusto — zapisujemy dopiero sensowne tempo, a resztę poprawiamy po wyjściu z pola
+      fBpm.oninput=()=>{ const n=+fBpm.value; if(n>=BPM_MIN && n<=BPM_MAX){ s.bpm=Math.round(n); save(); } };
+      fBpm.onchange=()=>{ if(+fBpm.value) s.bpm=wZakresieBpm(+fBpm.value); fBpm.value=s.bpm||90; save(); };
+      let stuki=[];
+      fStuk.onclick=()=>{
+        stuki = dopiszStuk(stuki, performance.now());
+        const n = tempoZeStukow(stuki);
+        fStuk.textContent = n ? n+' BPM' : 'jeszcze…';
+        if(n){ s.bpm=n; fBpm.value=n; save(); }
+      };
       fBeats.onchange=()=>{ s.beats=+fBeats.value; save(); };
-      fLyrics.oninput=()=>{ s.lyrics=fLyrics.value; save(); drawLyrics(); drawSheet(); };
+      fLyrics.oninput=()=>{ s.lyrics=fLyrics.value; save(); drawLyrics(); drawSheet(); drawZamiana(); };
       fLyrics.style.minHeight = Math.min(700, 120 + (s.lyrics||'').split('\n').length*22)+'px';
+
+      /* --- wklejka ze śpiewnika: akordy w linii nad słowami --- */
+      const zamiana = h('div',{class:'box tip',hidden:true},
+        h('p',null,'Wygląda na tekst ze śpiewnika — akordy stoją w osobnych liniach nad słowami.'),
+        h('button',{type:'button',class:'btn small',onclick:()=>{
+          const przed = s.lyrics;
+          const wpisz = t=>{ s.lyrics=t; fLyrics.value=t; save(); drawLyrics(); drawSheet(); drawZamiana(); };
+          wpisz(akordyDoNawiasow(przed));
+          komunikat('Akordy stoją teraz nad słowami.', {nazwa:'Cofnij', fn:()=>{ if(main.contains(fLyrics)) wpisz(przed); }});
+        }},'Ustaw akordy nad słowami'));
+      function drawZamiana(){ zamiana.hidden = !maAkordyNadTekstem(s.lyrics); }
 
       /* --- arkusz z akordami --- */
       // akordy bierzemy z tekstu (to on jest edytowany i przenoszony); stara lista tylko, gdy tekst jest bez akordów
@@ -1410,8 +1504,11 @@ const ViewPiosenki = {
         lyricsInto(lyrBox, linie, s.key, {graj:false});
       }
 
-      drawBaza();
+      drawBaza(); drawZamiana();
       main.append(
+        h('div',{class:'row song-pasek'},
+          h('a',{class:'btn ghost song-wroc',href:'#piosenki'},'← Lista piosenek'),
+          h('a',{class:'btn primary',href:adresPiosenki(s)+'/graj'},'🎹 Tryb grania')),
         bazaBox,
         h('div',{class:'card'},
           fTitle,
@@ -1419,10 +1516,10 @@ const ViewPiosenki = {
             h('div',null,h('label',{class:'f'},'Wykonawca'),fArtist),
             h('div',null,h('label',{class:'f'},'Tonacja'),fKey,h('p',{class:'faint',style:'margin:4px 0 0;font-size:.8rem'},'Zmiana tonacji przenosi akordy w tekście.'))),
           h('div',{class:'grid2'},
-            h('div',null,h('label',{class:'f'},'Tempo (uderzeń na minutę)'),fBpm),
+            h('div',null,h('label',{class:'f'},'Tempo (uderzeń na minutę)'),h('div',{class:'bpm-pole'},fBpm,fStuk)),
             h('div',null,h('label',{class:'f'},'Jeden akord trwa'),fBeats))),
         h('section',{style:'margin-top:18px'},
-          h('div',{class:'sechead'}, h('h2',null,'Akordy'), h('div',{class:'row'}, playAll, loopToggle(), clickToggle(), h('a',{class:'btn',href:'#druk/song/'+s.id},'🖨 Drukuj'))),
+          h('div',{class:'sechead'}, h('h2',null,'Akordy'), h('div',{class:'row'}, playAll, loopToggle(), clickToggle(), h('a',{class:'btn',href:'#druk/song/'+encodeURIComponent(s.id)},'🖨 Drukuj'))),
           h('div',{class:'card'}, sheet, analysis, sklad)),
         h('section',{style:'margin-top:18px'},
           h('div',{class:'sechead'}, h('h2',null,'Tekst z akordami'),
@@ -1430,14 +1527,14 @@ const ViewPiosenki = {
               h('button',{class:'btn small ghost',title:'Cały tekst pół tonu niżej',onclick:()=>transponujTekst(-1)},'♭ −½'),
               h('button',{class:'btn small ghost',title:'Cały tekst pół tonu wyżej',onclick:()=>transponujTekst(1)},'♯ +½'))),
           h('div',{class:'card'}, lyrBox),
-          h('details',{style:'margin-top:12px'},
+          h('details',{style:'margin-top:12px',open:!(s.lyrics||'').trim()},
             h('summary',{class:'hint',style:'cursor:pointer'},'Edytuj tekst'),
-            fLyrics,
+            fLyrics, zamiana,
             h('div',{class:'hint',style:'margin-top:6px'},'Akord w nawiasie kwadratowym staje nad następną sylabą: ',
               h('span',{class:'mono'},'[C]Tu wpisz tekst [G7]piosenki'),'. Linia z samym ',
               h('span',{class:'mono'},'[Zwrotka]'),' to nagłówek części. Reszta linii zostaje zwykłym tekstem.'))),
         h('div',{class:'row',style:'margin-top:22px'},
-          h('button',{class:'btn danger',onclick:async()=>{ if(!confirm(`Usunąć „${s.title}"? Tego nie da się cofnąć.`)) return; if(saveFor===s){ clearTimeout(saveT); saveFor=null; } await DB.delSong(s.id); songs=songs.filter(x=>x.id!==s.id); currentId=songs[0]&&songs[0].id; drawList(); drawSong(); }},'Usuń piosenkę'))
+          h('button',{class:'btn danger',onclick:()=>usunPiosenke(s)},'Usuń piosenkę'))
       );
       drawSheet(); drawLyrics();
       if(focusTitle){ fTitle.focus(); fTitle.select(); }
@@ -1446,3 +1543,22 @@ const ViewPiosenki = {
     drawList(); drawSong();
   }
 };
+
+/* Tryb grania jednej piosenki (#piosenki/<id>/graj): sam duży tekst na pulpit pianina. */
+function grajPiosenke(root, s){
+  const tekst = scenaTekst(s);
+  const scena = h('article',{class:'sl-scena'},
+    h('header',{class:'sl-scena-head'},
+      h('div',{class:'row',style:'justify-content:space-between'},
+        h('p',{class:'kicker',style:'margin:0'}, [keyNameLabel(s.key), s.bpm ? s.bpm+' BPM' : ''].filter(Boolean).join(' · ')),
+        h('a',{class:'btn small ghost',href:adresPiosenki(s)},'✎ Edytuj')),
+      h('h1',null, s.title || '(bez tytułu)'),
+      s.artist ? h('p',{class:'muted',style:'margin:0'}, s.artist) : null));
+  if(tekst) scena.append(scenaPasek(tekst), tekst);
+  else scena.append(h('div',{class:'empty'},'Ta piosenka nie ma jeszcze tekstu ani akordów.'));
+  if(s.notes) scena.append(h('details',{class:'card',style:'margin-top:26px'},
+    h('summary',{style:'cursor:pointer'},'Notatki'), h('p',{style:'white-space:pre-wrap'}, s.notes)));
+  root.append(scena);
+  window.scrollTo(0,0);
+  nieGasEkranu();
+}

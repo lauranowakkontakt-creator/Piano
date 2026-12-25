@@ -10,10 +10,12 @@ const ViewTrening = {
   render(root){
     let state = srsSanitize(prefs.get(TRENING_STATE_KEY, null));
     const opts = Object.assign({kinds: DRILL_DEFAULT.slice(), key:'los', dlugosc: SRS_SESJA},
-      prefs.get(TRENING_OPTS_KEY, {}) || {});
+      prefs.obiekt(TRENING_OPTS_KEY));
     if(!Array.isArray(opts.kinds) || !opts.kinds.length) opts.kinds = DRILL_DEFAULT.slice();
     opts.kinds = opts.kinds.filter(k=>DRILL_BY_ID[k]);
     if(!opts.kinds.length) opts.kinds = DRILL_DEFAULT.slice();
+    if(![8,12,20].includes(opts.dlugosc)) opts.dlugosc = SRS_SESJA;
+    if(!['los',...DRILL_KEYS].includes(opts.key)) opts.key = 'los';
 
     const saveState = ()=> prefs.set(TRENING_STATE_KEY, state);
     const saveOpts = ()=> prefs.set(TRENING_OPTS_KEY, opts);
@@ -52,9 +54,10 @@ const ViewTrening = {
       const p = srsProgress(state, pool);
       const dzis = state.day.date === dayKey() ? state.day : {answered:0, ok:0};
       const pct = Math.min(100, Math.round(dzis.answered*100/SRS_CEL));
+      const seria = srsSeria(state);
       pasekDnia.innerHTML='';
       pasekDnia.append(
-        kafel('🔥', state.streak.days || 0, state.streak.days===1?'dzień z rzędu':'dni z rzędu',
+        kafel('🔥', seria, odmiana(seria,'dzień','dni','dni')+' z rzędu',
           state.streak.best ? 'rekord: '+state.streak.best : ''),
         kafel('🎯', dzis.answered+'/'+SRS_CEL, 'dziś',
           dzis.answered ? Math.round(dzis.ok*100/dzis.answered)+'% trafień' : 'zacznij rundę'),
@@ -127,7 +130,9 @@ const ViewTrening = {
       task = id ? makeTask(id, Math.random, opts) : null;
       sesja.n += 1;
       drawScena();
-      if(task && task.sound) setTimeout(()=>{ if(task) playSound(task.sound); }, 220);
+      // zanim minie chwila, można już przerwać rundę albo zmienić zakładkę
+      const to = task;
+      if(to && to.sound) setTimeout(()=>{ if(task===to && scena.isConnected) playSound(to.sound); }, 220);
     }
     function odpowiedz(given, btn){
       if(answered || !task) return;
@@ -181,7 +186,7 @@ const ViewTrening = {
         });
         scena.append(box);
       }
-      scena.append(h('div',{class:'tr-fb'}));
+      scena.append(h('div',{class:'tr-fb',role:'status'}));
     }
 
     function drawKlawisze(){
@@ -202,7 +207,7 @@ const ViewTrening = {
         h('div',{class:'row',style:'gap:8px;margin-top:10px'},
           h('button',{class:'btn primary',onclick:()=>odpowiedz(picked.slice())},'sprawdzam'),
           h('button',{class:'btn ghost small',onclick:()=>{ picked=[]; drawScena(); }},'wyczyść'),
-          h('span',{class:'hint'}, picked.length ? picked.length+' klawiszy' : 'kliknij klawisze')));
+          h('span',{class:'hint'}, picked.length ? picked.length+' '+odmiana(picked.length,'klawisz','klawisze','klawiszy') : 'kliknij klawisze')));
     }
 
     function drawFeedback(ok, btn){
@@ -240,7 +245,7 @@ const ViewTrening = {
       scena.append(h('div',null,
         h('h2',{style:'margin-top:0'}, p.fresh===p.total ? 'Zaczynamy?' : 'Wracamy do ćwiczeń'),
         h('p',{class:'muted'}, czeka
-          ? `${czeka} ${czeka===1?'rzecz czeka':'rzeczy czeka'} na powtórkę. Runda to ${opts.dlugosc} pytań, jakieś 3–5 minut.`
+          ? `${czeka} ${odmiana(czeka,'rzecz czeka','rzeczy czekają','rzeczy czeka')} na powtórkę. Runda to ${opts.dlugosc} pytań, jakieś 3–5 minut.`
           : `Wszystko na dziś powtórzone — ale możesz ćwiczyć dalej. Runda to ${opts.dlugosc} pytań.`),
         slabe.length ? h('p',{class:'hint'},'Ostatnio kulało: '+slabe.map(s=>drillLabel(s.id)).join(' · ')) : null,
         h('div',{class:'row',style:'gap:10px;margin-top:12px'},
@@ -303,8 +308,7 @@ const ViewTrening = {
        Jeśli jest podłączone (zakładka „Klawisze"), zagrany akord sam odpowiada
        na ćwiczenie „zagraj akord" — nie trzeba klikać myszką. */
     const midiInfo = h('p',{class:'hint',hidden:true});
-    const odepnijMidi = midiSubscribe((msg, held)=>{
-      if(!root.isConnected){ odepnijMidi(); return; }
+    naWyjscie(midiSubscribe((msg, held)=>{
       if(!task || task.type !== 'klawisze' || answered) return;
       picked = held.notes();
       drawScena();
@@ -312,12 +316,11 @@ const ViewTrening = {
     }, st=>{
       midiInfo.hidden = !(st && st.ok && st.devices.length);
       if(!midiInfo.hidden) midiInfo.textContent = 'Pianino podłączone (' + st.devices.join(', ') + ') — akordy możesz po prostu zagrać.';
-    });
+    }));
 
     /* ---------- skróty klawiszowe ---------- */
-    const onKey = e=>{
-      if(!root.isConnected){ document.removeEventListener('keydown', onKey); odepnijMidi(); return; }
-      if(e.target.matches('input,textarea,select')) return;
+    sluchajDoWyjscia('keydown', e=>{
+      if(skrotSystemowy(e) || e.target.matches('input,textarea,select')) return;
       if(e.key===' ' && task && task.sound){ e.preventDefault(); playSound(task.sound); return; }
       if(!sesja) return;
       if(e.key==='Enter' && answered){ e.preventDefault(); nextTask(); return; }
@@ -326,8 +329,7 @@ const ViewTrening = {
         const b = scena.querySelector(`.tr-answers button[data-i="${i}"]`);
         if(b){ e.preventDefault(); b.click(); }
       }
-    };
-    document.addEventListener('keydown', onKey);
+    });
 
     drawTop(); drawKinds(); drawStats(); drawScena();
   }

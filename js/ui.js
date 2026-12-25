@@ -17,6 +17,30 @@ function h(tag, attrs, ...kids){
   }
   return e;
 }
+/* Polska odmiana po liczbie: odmiana(5,'piosenka','piosenki','piosenek') → 'piosenek' */
+function odmiana(n, jeden, kilka, wiele){
+  const j = Math.abs(n)%10, d = Math.abs(n)%100;
+  if(n===1) return jeden;
+  return j>=2 && j<=4 && !(d>=12 && d<=14) ? kilka : wiele;
+}
+/* Ctrl/Cmd/Alt + litera należy do przeglądarki (kopiuj, odśwież, szukaj) — appka tego nie przejmuje. */
+const skrotSystemowy = e => e.ctrlKey || e.metaKey || e.altKey;
+
+/* ---------- sprzątanie przy zmianie zakładki ----------
+   Widok zgłasza, co ma po sobie posprzątać (nasłuch klawiatury, MIDI, mikrofon, niezapisane
+   zmiany), a router woła posprzataj(), zanim narysuje następny. */
+const doSprzatniecia = new Set();
+function naWyjscie(fn){ doSprzatniecia.add(fn); }
+function posprzataj(){
+  const fns = [...doSprzatniecia]; doSprzatniecia.clear();
+  fns.forEach(fn=>{ try{ fn(); }catch(e){ console.error(e); } });
+}
+/* Nasłuch na całym dokumencie, który znika razem z zakładką. */
+function sluchajDoWyjscia(typ, fn, cel=document){
+  cel.addEventListener(typ, fn);
+  naWyjscie(()=>cel.removeEventListener(typ, fn));
+}
+
 function esc(s){ return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 function ring(el, cls='ring'){
@@ -101,8 +125,13 @@ function chordNames(notes, pcs, base=60){
 let seqTimers=new Set();
 let seqStopHook=null;
 let seqRun=null;
-function stopSeq(){
-  if(seqRun){ seqRun.stopped=true; clearInterval(seqRun.timer); seqRun=null; }
+/* wybrzmij = koniec sam z siebie: ostatni akord dogrywa do końca. Zwykły stop ucisza od razu. */
+function stopSeq(wybrzmij=false){
+  if(seqRun){
+    seqRun.stopped=true; clearInterval(seqRun.timer);
+    if(!wybrzmij) seqRun.glosy.forEach(g=>g.cisza());
+    seqRun=null;
+  }
   seqTimers.forEach(clearTimeout); seqTimers.clear();
   document.querySelectorAll('.lit').forEach(b=>b.classList.remove('lit'));
   if(seqStopHook){ const f=seqStopHook; seqStopHook=null; f(); }
@@ -116,7 +145,7 @@ function playChordSeq(items, step=0.78, onEnd, opts={}){
   if(!items || !items.length){ if(onEnd) onEnd(); return; }
   const {loop=false, beats=1, click=false, countIn=0, onBeat=null, onCount=null} = opts;
   const beat = step/beats;
-  const run = {stopped:false, timer:null};
+  const run = {stopped:false, timer:null, glosy:[]};
   seqRun = run;
   seqStopHook = onEnd || null;
   const later = (at, fn)=>{
@@ -125,25 +154,26 @@ function playChordSeq(items, step=0.78, onEnd, opts={}){
   };
   let t = ctx.currentTime + 0.08, i = 0, cycle = 0;
   for(let k=0;k<countIn;k++){
-    playClick(t-ctx.currentTime, k%beats===0);
+    run.glosy.push(playClick(t-ctx.currentTime, k%beats===0));
     const left = countIn-k; later(t, ()=>onCount && onCount(left));
     t += beat;
   }
   function tick(){
+    run.glosy = run.glosy.filter(g=>g.koniec > ctx.currentTime);
     while(!run.stopped && t < ctx.currentTime + 0.15){
       if(i>=items.length){
-        if(!loop){ clearInterval(run.timer); later(t+0.25, stopSeq); return; }
+        if(!loop){ clearInterval(run.timer); later(t+0.25, ()=>stopSeq(true)); return; }
         i=0; cycle++;
       }
       const it=items[i], at=t, idx=i, cyc=cycle;
       if(it.events && it.events.length){
         // styl akompaniamentu z js/patterns.js: czasy zdarzeń liczone w uderzeniach
-        it.events.forEach(e=>e.midis.forEach(m=>
-          pianoNote(m, Math.max(.12, (e.dur ?? 1)*beat), at - ctx.currentTime + e.at*beat, e.vel ?? .55)));
+        it.events.forEach(e=>e.midis.forEach(m=>run.glosy.push(
+          pianoNote(m, Math.max(.12, (e.dur ?? 1)*beat), at - ctx.currentTime + e.at*beat, e.vel ?? .55))));
       }else{
-        strike(it.pcs, it.dur ?? Math.max(step*1.04, .95), at-ctx.currentTime, it.bassPc, it.voiced);
+        run.glosy.push(...strike(it.pcs, it.dur ?? Math.max(step*1.04, .95), at-ctx.currentTime, it.bassPc, it.voiced));
       }
-      if(click) for(let b=0;b<beats;b++) playClick(at+b*beat-ctx.currentTime, b===0);
+      if(click) for(let b=0;b<beats;b++) run.glosy.push(playClick(at+b*beat-ctx.currentTime, b===0));
       later(at, ()=>{
         document.querySelectorAll('.lit').forEach(b=>b.classList.remove('lit'));
         if(it.el){ it.el.classList.add('lit'); if(it.el.scrollIntoView && items.length>12) it.el.scrollIntoView({block:'nearest',behavior:'smooth'}); }
@@ -204,7 +234,7 @@ function quizBox(title, items, onDone){
   const box = h('div',{class:'quiz'}, h('h3',null,title||'Sprawdź się'));
   let solved=0;
   items.forEach(it=>{
-    const fb = h('div',{class:'fb'});
+    const fb = h('div',{class:'fb',role:'status'});
     const opts = h('div',{class:'opts'});
     let done=false;
     it.opts.forEach((o,i)=>{
@@ -261,6 +291,11 @@ function lyricsInto(box, linie, key, {graj=true}={}){
 const prefs = {
   get(k, d){ try{ const v=localStorage.getItem('harmonia.'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem('harmonia.'+k, JSON.stringify(v)); }catch(e){} },
+  /* To, co leży w pamięci, bywa stare albo zepsute — poniższe zawsze oddają coś sensownego. */
+  lista(k, d=[]){ const v=this.get(k, d); return Array.isArray(v) ? v : d; },
+  obiekt(k){ const v=this.get(k, null); return v && typeof v==='object' && !Array.isArray(v) ? v : {}; },
+  jedno(k, dozwolone, d){ const v=this.get(k, d); return dozwolone.includes(v) ? v : d; },
+  liczba(k, min, max, d){ const v=this.get(k, d); return typeof v==='number' && v>=min && v<=max ? v : d; },
 };
 
 function keyBar(current, onPick, keys=ORDER, label='gama'){
@@ -289,6 +324,10 @@ function oznaczPrzewijalne(root){
     const odswiez = ()=> el.classList.toggle('na-koncu', el.scrollLeft >= el.scrollWidth - el.clientWidth - 4);
     if(!el.dataset.przewijalne){ el.dataset.przewijalne='1'; el.addEventListener('scroll', odswiez, {passive:true}); }
     odswiez();
+  });
+  // pianina i kartki nie mają w środku przycisków, więc bez tego klawiatura nie umiałaby ich przewinąć
+  (root || document).querySelectorAll('.kl-kbd, .sheet').forEach(el=>{
+    if(el.scrollWidth > el.clientWidth) el.tabIndex = 0; else el.removeAttribute('tabindex');
   });
   return ile;
 }

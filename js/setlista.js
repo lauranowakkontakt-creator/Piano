@@ -43,7 +43,14 @@ function songChordTexts(song){
   if(zTekstu.length) return zTekstu;
   return parseSongText(song.chords).flatMap(l => l.tokens.filter(t => t.chord).map(t => t.chord.text));
 }
-function songChordsIn(song, shift){ return songChordTexts(song).map(t => transposeChord(t, shift || 0)); }
+/* Piosenka w tonacji, w której ją grasz: te same słowa, akordy przeniesione razem z pisownią
+   (C → E to C♯m, nie D♭m). Oryginał zostaje nietknięty. */
+function piosenkaPrzeniesiona(song, shift){
+  if(!shift) return song;
+  const key = transposeKey(song.key, shift);
+  return {...song, key, lyrics: transposeLyrics(song.lyrics, shift, key), chords: transposeSongText(song.chords, shift, key)};
+}
+function songChordsIn(song, shift){ return songChordTexts(piosenkaPrzeniesiona(song, shift)); }
 
 /* ---------- przejście między piosenkami ----------
    fromKey/toKey — tonacje, w których naprawdę grasz; last/first — ostatni akord

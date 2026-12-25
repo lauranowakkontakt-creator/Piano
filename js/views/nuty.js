@@ -150,11 +150,15 @@ const TRAINER_RANGES = {
   bass:{ staff:['g/2','a/2','b/2','c/3','d/3','e/3','f/3','g/3','a/3'], wide:['c/2','d/2','e/2','f/2','g/2','a/2','b/2','c/3','d/3','e/3','f/3','g/3','a/3','b/3','c/4','d/4','e/4'] },
 };
 function renderTrainer(root){
-  const st = prefs.get('nuty.trainer',{clef:'treble',range:'staff'});
-  const stats = prefs.get('nuty.stats',{}); // key -> {h,m}
+  const zapis = prefs.obiekt('nuty.trainer');
+  const st = {clef: ['treble','bass','both'].includes(zapis.clef) ? zapis.clef : 'treble',
+    range: ['staff','wide'].includes(zapis.range) ? zapis.range : 'staff'};
+  // klucz:nuta -> {h: trafienia, m: pomyłki}
+  const stats = Object.fromEntries(Object.entries(prefs.obiekt('nuty.stats'))
+    .filter(([,s])=>s && Number.isFinite(s.h) && Number.isFinite(s.m)));
   let cur=null, answered=false, sessOk=0, sessTot=0, streak=0, qNo=0;
   const staffEl = h('div',{class:'staff-box',style:'min-height:150px'});
-  const fb = h('div',{class:'fb muted',style:'min-height:1.5em'});
+  const fb = h('div',{class:'fb muted',role:'status',style:'min-height:1.5em'});
   const statsEl = h('div',{class:'stats'});
   const answers = h('div',{class:'answers'});
   const kbdHold = h('div');
@@ -229,20 +233,19 @@ function renderTrainer(root){
     const weak = Object.entries(stats).filter(([k,s])=>s.m>0).map(([k,s])=>({k,r:s.m/(s.h+s.m),n:s.h+s.m})).filter(x=>x.r>0.25).sort((a,b)=>b.r-a.r).slice(0,5);
     weakEl.textContent = weak.length ? 'Najczęściej mylone (trener pokazuje je częściej): '+weak.map(x=>{ const [c,k]=x.k.split(':'); return (c==='treble'?'𝄞':'𝄢')+' '+k.replace('/','').toUpperCase(); }).join(', ') : '';
   }
-  const onKey = (e)=>{
-    if(!root.isConnected){ document.removeEventListener('keydown',onKey); return; }
-    if(e.target.matches('input,textarea,select')) return;
+  sluchajDoWyjscia('keydown', e=>{
+    if(skrotSystemowy(e) || e.target.matches('input,textarea,select')) return;
     const L = e.key.toUpperCase();
     if('CDEFGAB'.includes(L) && L.length===1){ answer(L); e.preventDefault(); }
-    else if(e.key==='Enter' && answered){ next(); }
+    // bez preventDefault Enter kliknąłby jeszcze przycisk z ostatnią odpowiedzią — już dla nowej nuty
+    else if(e.key==='Enter' && answered){ next(); e.preventDefault(); }
     else if(e.key===' '){ if(cur) playMidi(cur.midi); e.preventDefault(); }
-  };
-  document.addEventListener('keydown', onKey);
+  });
 
   root.append(h('div',{class:'trainer'},
     h('div',{class:'row'}, segClef, segRange,
       h('button',{class:'btn small ghost',onclick:()=>cur&&playMidi(cur.midi)},'🔊 zagraj tę nutę'),
-      h('button',{class:'btn small ghost danger',onclick:()=>{ for(const k in stats) delete stats[k]; prefs.set('nuty.stats',stats); updStats(); }},'wyczyść statystyki')),
+      h('button',{class:'btn small ghost danger',onclick:()=>{ if(!confirm('Wyczyścić statystyki trenera nut?')) return; for(const k in stats) delete stats[k]; prefs.set('nuty.stats',stats); updStats(); }},'wyczyść statystyki')),
     staffEl, answers, fb, h('div',{class:'kbd-panel'},kbdHold), statsEl, weakEl,
     h('div',{class:'box tip'},h('p',null,'Cel to rozpoznawać nutę „z widzenia", bez liczenia linii. Zacznij od zakresu „na pięciolinii". Kiedy seria przekracza 20 bez błędu — dodaj linie dodane albo drugi klucz. 3 minuty dziennie wystarczą.'))
   ));
@@ -252,7 +255,7 @@ function renderTrainer(root){
 const ViewNuty = {
   title:'Nuty',
   render(root, sub){
-    const done = prefs.get('nuty.done',{});
+    const done = prefs.obiekt('nuty.done');
     const items = [...NUTY_LESSONS.map(l=>({id:l.id,title:l.title})), {id:'trener',title:'🎯 Trener: jaka to nuta?'}];
     let id = sub || prefs.get('nuty.last', NUTY_LESSONS[0].id);
     if(!items.find(i=>i.id===id)) id = NUTY_LESSONS[0].id;
@@ -303,7 +306,7 @@ const ViewNuty = {
   }
 };
 function metroPlay(beats, bpm=84){
-  audio();
+  audio(); uciszWszystko();       // drugi klik zaczyna od nowa, zamiast grać na zakładkę
   const total = beats.reduce((a,b)=>a+Math.abs(b),0);
   const q=60/bpm;
   for(let i=0;i<Math.ceil(total);i++) playClick(i*q, i%4===0);

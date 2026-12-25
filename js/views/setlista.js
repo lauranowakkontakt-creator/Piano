@@ -10,11 +10,12 @@ const ViewSetlista = {
     const [slId, tryb, nrTxt] = String(sub||'').split('/');
 
     let songs;
-    try{ songs = await DB.allSongs(); await seedSongs(songs); }
+    try{ songs = await seedSongs(await DB.allSongs()); }
     catch(e){
       root.append(h('div',{class:'card'},h('p',null,'Ta przeglądarka nie pozwala zapisywać danych (IndexedDB). Otwórz appkę w Chrome, Edge albo Firefox.')));
       return;
     }
+    if(!root.isConnected) return;
     const byId = id => songs.find(s=>s.id===id) || null;
 
     let lists = sanitizeSetlisty(prefs.get(SETLISTY_KLUCZ, []));
@@ -30,8 +31,8 @@ const ViewSetlista = {
     /* wyliczone dla pozycji: piosenka, tonacja, w której grasz, akordy */
     const pozycja = it => {
       const song = byId(it.songId);
-      const key = transposeKey(song.key, it.shift);
-      return {it, song, key, chords: songChordsIn(song, it.shift)};
+      const grana = piosenkaPrzeniesiona(song, it.shift);
+      return {it, song, grana, key: grana.key, chords: songChordTexts(grana)};
     };
     /* przejście do pozycji i (z i-1) */
     const przejscieDo = i => {
@@ -88,14 +89,20 @@ const ViewSetlista = {
         top.append(
           h('div',{class:'sl-toprow'}, nazwa, wybor),
           h('div',{class:'row'}, graj,
+            cur.items.length ? h('a',{class:'btn small ghost',href:'#druk/setlista/'+cur.id},'🖨 Drukuj całość') : null,
             h('button',{class:'btn small ghost',onclick:()=>{ const n=setlistaNowa('Setlista '+(lists.length+1)); lists.push(n); save(); location.hash='#setlista/'+n.id; }},'+ Nowa setlista'),
             h('button',{class:'btn small ghost danger',onclick:()=>{
               if(!confirm('Usunąć setlistę „'+cur.name+'”? Piosenki zostają.')) return;
+              const kopia = cur;
               lists = lists.filter(l=>l.id!==cur.id); save(); prefs.set('setlista.last',null);
+              komunikat('Usunięto setlistę „'+kopia.name+'”.', {nazwa:'Cofnij', fn:()=>{
+                prefs.set(SETLISTY_KLUCZ, [...sanitizeSetlisty(prefs.get(SETLISTY_KLUCZ, [])), kopia]);
+                location.hash = '#setlista/'+kopia.id;
+              }});
               location.hash = '#setlista/'+(lists[0]?lists[0].id:'');
             }},'Usuń setlistę')),
           h('p',{class:'hint',style:'margin:0'}, cur.items.length
-            ? `${cur.items.length} ${cur.items.length===1?'piosenka':cur.items.length<5?'piosenki':'piosenek'} · przy graniu: strzałki ← → albo pedał do przewracania stron`
+            ? `${cur.items.length} ${odmiana(cur.items.length,'piosenka','piosenki','piosenek')} · przy graniu: strzałki ← → albo pedał do przewracania stron, spacja przewija tekst`
             : 'Dodaj pierwszą piosenkę poniżej.'));
       }
 
@@ -119,14 +126,32 @@ const ViewSetlista = {
             h('span',{class:'sl-nr'}, String(i+1)),
             h('div',{class:'sl-info'},
               h('a',{href:'#piosenki/'+encodeURIComponent(p.song.id),class:'sl-tytul'}, p.song.title || '(bez tytułu)'),
-              h('span',{class:'muted'}, [p.song.artist, p.chords.length ? p.chords.length+' akordów' : 'bez akordów'].filter(Boolean).join(' · ')),
+              h('span',{class:'muted'}, [p.song.artist, p.chords.length ? p.chords.length+' '+odmiana(p.chords.length,'akord','akordy','akordów') : 'bez akordów'].filter(Boolean).join(' · ')),
               h('div',{class:'row sl-ton'}, h('span',{class:'hint'},'gram w'), ton, oryg, dopasuj)),
             h('div',{class:'sl-ruch'},
-              h('button',{class:'btn small ghost','aria-label':'Wyżej',disabled:i===0,onclick:()=>{ cur.items=przesun(cur.items,i,-1); save(); rysuj(); }},'↑'),
-              h('button',{class:'btn small ghost','aria-label':'Niżej',disabled:i===cur.items.length-1,onclick:()=>{ cur.items=przesun(cur.items,i,1); save(); rysuj(); }},'↓'),
-              h('button',{class:'btn small ghost danger','aria-label':'Usuń z setlisty',onclick:()=>{ cur.items.splice(i,1); save(); rysuj(); }},'✕'))));
+              h('button',{class:'btn small ghost','aria-label':'Wyżej',disabled:i===0,onclick:()=>przestaw(i,-1)},'↑'),
+              h('button',{class:'btn small ghost','aria-label':'Niżej',disabled:i===cur.items.length-1,onclick:()=>przestaw(i,1)},'↓'),
+              h('button',{class:'btn small ghost danger','aria-label':'Usuń z setlisty',onclick:()=>usun(i)},'✕'))));
         });
         rysujDodaj();
+      }
+
+      // po przestawieniu lista rysuje się od nowa — fokus idzie za piosenką, żeby dało się klikać dalej
+      function przestaw(i, o){
+        cur.items = przesun(cur.items, i, o); save(); rysuj();
+        const [wyzej, nizej] = lista.querySelectorAll('.sl-item')[i+o].querySelectorAll('.sl-ruch .btn');
+        const btn = o<0 ? wyzej : nizej;
+        (btn.disabled ? (o<0 ? nizej : wyzej) : btn).focus();
+      }
+      function usun(i){
+        const [it] = cur.items.splice(i,1); save(); rysuj();
+        komunikat('„'+(byId(it.songId).title||'bez tytułu')+'” poza setlistą.', {nazwa:'Cofnij', fn:()=>{
+          // przez ten czas setlista mogła się zmienić, więc bierzemy ją z pamięci, a nie z tego ekranu
+          const teraz = sanitizeSetlisty(prefs.get(SETLISTY_KLUCZ, [])), l = teraz.find(x=>x.id===cur.id);
+          if(!l) return;
+          l.items.splice(i, 0, it); prefs.set(SETLISTY_KLUCZ, teraz);
+          if(root.isConnected) route();
+        }});
       }
 
       function rysujPrzejscie(i){
@@ -188,26 +213,9 @@ const ViewSetlista = {
       if(wejscie && wejscie.wybor.chords.length)
         scena.append(h('div',{class:'sl-wejscie'}, h('span',{class:'hint'},'wejście z poprzedniej: '), chipy(wejscie.wybor.chords, p.key)));
 
-      const tekst = p.song.lyrics && p.song.lyrics.trim() ? transposeLyrics(p.song.lyrics, p.it.shift) : '';
-      if(tekst){
-        const box = h('div',{class:'lyr sl-tekst'});
-        lyricsInto(box, parseLyrics(tekst), p.key);
-        scena.append(box);
-      }else if(p.chords.length){
-        const box = h('div',{class:'song-sheet sl-tekst'}, h('div',{class:'lines'}, ...parseSongText(p.song.chords).map(l=>
-          h('div',{class:'line'}, l.label ? h('div',{class:'lbl'}, l.label) : null,
-            ...l.tokens.map(t=>{
-              if(t.bar) return h('span',{class:'bar-sep'},'|');
-              if(!t.chord) return null;
-              const txt = transposeChord(t.chord.text, p.it.shift), c = parseChord(txt), f = functionIn(c, p.key);
-              const b = h('button',{class:'chord-chip '+f.fn}, fmt(txt), f.rn?h('span',{class:'deg'},f.rn):null);
-              b.onclick=()=>{ strike(c.pcs,1.1,0,c.bassPc); ring(b,'lit'); };
-              return b;
-            })))));
-        scena.append(box);
-      }else{
-        scena.append(h('div',{class:'empty'},'Ta piosenka nie ma jeszcze akordów ani tekstu. ', h('a',{href:'#piosenki/'+encodeURIComponent(p.song.id)},'Uzupełnij ją w Piosenkach'),'.'));
-      }
+      const tekst = scenaTekst(p.grana);
+      if(tekst) scena.append(scenaPasek(tekst), tekst);
+      else scena.append(h('div',{class:'empty'},'Ta piosenka nie ma jeszcze akordów ani tekstu. ', h('a',{href:'#piosenki/'+encodeURIComponent(p.song.id)},'Uzupełnij ją w Piosenkach'),'.'));
       if(p.song.notes) scena.append(h('div',{class:'box tip'}, h('p',null,p.song.notes)));
 
       // przejście do następnej
@@ -241,15 +249,15 @@ const ViewSetlista = {
           : h('a',{class:'btn primary',href:'#setlista/'+cur.id},'Koniec ✓'));
       root.append(scena, pasek);
       window.scrollTo(0,0);
+      nieGasEkranu();
 
       // strzałki, PageUp/PageDown (tak działa większość pedałów do przewracania nut)
-      const klawisze = e=>{
-        if(!root.isConnected || !root.contains(scena)){ document.removeEventListener('keydown', klawisze); return; }
+      sluchajDoWyjscia('keydown', e=>{
+        if(skrotSystemowy(e)) return;
         if(e.target.closest && e.target.closest('input,textarea,select')) return;
         if((e.key==='ArrowRight' || e.key==='PageDown') && n < ile-1){ e.preventDefault(); idz(n+1); }
         else if((e.key==='ArrowLeft' || e.key==='PageUp') && n > 0){ e.preventDefault(); idz(n-1); }
-      };
-      document.addEventListener('keydown', klawisze);
+      });
     }
   }
 };

@@ -85,7 +85,7 @@ test('Piosenki: startowe piosenki, wpisywanie akordów, role i zgadywanie tonacj
   for(const t of ['Edytuj akordy', 'Nagranie', 'Tekst i nuty (PDF)', 'Notatki'])
     assert.equal(await page.locator('h2', {hasText: t}).count(), 0, t);
   assert.equal(await page.locator('textarea.mono').count(), 0);
-  await page.click('summary:has-text("Edytuj tekst")');
+  // w nowej piosence pole na tekst jest od razu otwarte
   await page.locator('details textarea').fill('[Am]Raz [Dm]dwa [E]trzy [Am]cztery');
   await page.waitForTimeout(50);
   const chips = await page.$$eval('.song-sheet .chord-chip', els => els.map(e => [e.dataset.c, e.className.split(' ').pop()]));
@@ -593,7 +593,7 @@ test('Piosenki: tekst z akordami nad słowami, granie i transpozycja', async () 
   const {page, errors, close} = await open('#piosenki');
   await page.waitForSelector('.song-list .item');
   await page.click('text=+ Nowa piosenka');
-  await page.click('summary:has-text("Edytuj tekst")');
+  // w nowej piosence pole na tekst jest od razu otwarte
   await page.fill('details textarea', '[Zwrotka]\n[C]Wlazł kotek na [G7]płotek i [C]mruga,\n[C]ładna to [G7]piosenka, nie[C]długa.\n\n[Refren]\nNie [F]długa, nie [C]krótka, lecz [G7]w sam [C]raz');
   await page.waitForSelector('.lyr-line');
 

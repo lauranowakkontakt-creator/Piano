@@ -79,7 +79,7 @@ const ViewGamy = {
           h('div',{class:'row',style:'gap:10px;align-items:center;margin-bottom:4px'},
             h('b',{style:'min-width:92px'},label),
             h('p',{class:'kl-palce',style:'flex:1'}, ...kroki.map(k=>
-              h('span',{class:'kl-palec'+(k.thumbUnder?' pod':''),role:'button',tabindex:'0',
+              h('button',{type:'button',class:'kl-palec'+(k.thumbUnder?' pod':''),
                 title:`${fmt(k.note)} — palec ${k.finger} (${k.fingerName})`,
                 onclick:()=>playMidi(k.midi)},
                 h('b',null,String(k.finger)), h('small',null,fmt(k.note))))),
@@ -99,8 +99,8 @@ const ViewGamy = {
       ['t','s','d'].forEach(fn=>{
         const nodes = h('div',{class:'nodes'});
         chords.filter(c=>c.fn===fn).forEach(ch=>{
-          const el = h('button',{class:'node '+fn,'aria-label':`${fmt(ch.name)}, ${FN_NAME[fn]}`,
-            html:`<div class="rn">${ch.rn}</div><div class="name">${fmt(ch.name)}</div><div class="chipnotes">${ch.notes.map(n=>`<span>${fmt(n)}</span>`).join('')}</div>`});
+          const el = h('button',{class:'node '+fn,'aria-label':`${ch.rn} ${fmt(ch.name)} ${ch.notes.map(fmt).join(' ')}, ${FN_NAME[fn]}`,
+            html:`<div class="rn">${ch.rn}</div> <div class="name">${fmt(ch.name)}</div> <div class="chipnotes">${ch.notes.map(n=>`<span>${fmt(n)}</span>`).join(' ')}</div>`});
           el.onclick=()=>{ strike(ch.pcs); ring(el); showKbd(ch); };
           nodes.appendChild(el);
         });
